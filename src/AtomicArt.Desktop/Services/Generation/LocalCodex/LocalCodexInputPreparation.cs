@@ -115,9 +115,40 @@ internal sealed class LocalCodexInputPreparation : IDisposable
                         .Where(pair => pair.image.Hash == call.ImageHash).Select(pair => (int?)pair.index).FirstOrDefault()
                 };
             }
+            else
+            {
+                IReadOnlyList<JsonElement> imageCalls = GetImageGenerationCalls(message.ToolEvents);
+
+                if (imageCalls.Count > 0)
+                {
+                    entry["imageGenerations"] = imageCalls;
+                }
+            }
         }
 
         return JsonSerializer.Serialize(entry, HistoryOptions);
+    }
+
+    private static IReadOnlyList<JsonElement> GetImageGenerationCalls(IReadOnlyList<GenerationChatToolEvent>? events)
+    {
+        List<JsonElement> calls = [];
+        HashSet<string> ids = new(StringComparer.Ordinal);
+
+        foreach (GenerationChatToolEvent toolEvent in events ?? Array.Empty<GenerationChatToolEvent>())
+        {
+            if (toolEvent.Method == "item/completed"
+                && toolEvent.Parameters.ValueKind == JsonValueKind.Object
+                && toolEvent.Parameters.TryGetProperty("item", out JsonElement item)
+                && item.ValueKind == JsonValueKind.Object
+                && LocalCodexProtocol.GetOptionalString(item, "type") == "imageGeneration"
+                && LocalCodexProtocol.GetOptionalString(item, "status") == "completed"
+                && (LocalCodexProtocol.GetOptionalString(item, "id") is not { } id || ids.Add(id)))
+            {
+                calls.Add(LocalCodexTurnRecorder.GetImageMetadata(item));
+            }
+        }
+
+        return calls;
     }
 
     private static IReadOnlyList<JsonElement> GetSkillReferenceCalls(IReadOnlyList<GenerationChatToolEvent>? events)

@@ -162,7 +162,7 @@ internal sealed class LocalCodexProtocol(
         LocalCodexTurnRecorder recorder, GenerationChatHistory? history, CancellationToken ct)
     {
         const string DefaultInstructions = """
-            By default, create or edit an image, even if the description is short or ambiguous. Use the built-in image generator once per request. Use the supplied references and conversation context.
+            By default, create or edit an image, even if the description is short or ambiguous. Use the built-in image generator once per request unless the user explicitly requests multiple images. Use the supplied references and conversation context.
 
             Reply with text alone only when explicitly asked for information, explanations, recommendations, prompts, or a text response. Use plain text without Markdown. Quote recorded image prompts verbatim only when explicitly requested. If the exact prompt is unavailable, say so explicitly. Say if the image generator is unavailable. Do not run commands, use external tools, or modify files.
             """;
@@ -229,7 +229,9 @@ internal sealed class LocalCodexProtocol(
             }
         }, requestHandler).ConfigureAwait(false);
         turnId = GetId(turn.GetProperty("turn"));
-        JsonElement? image = null;
+        List<JsonElement> images = [];
+        HashSet<string> imageIds = new(StringComparer.Ordinal);
+        long encodedImageLength = 0;
         StringBuilder answers = new();
         bool limitReached = false;
         bool attemptedImage = false;
@@ -267,10 +269,18 @@ internal sealed class LocalCodexProtocol(
                     if (itemType == "imageGeneration")
                     {
                         attemptedImage = true;
-                        if (image is null
-                            && item.GetProperty("status").GetString() == "completed")
+                        if (item.GetProperty("status").GetString() == "completed"
+                            && (GetOptionalString(item, "id") is not { } imageId || imageIds.Add(imageId)))
                         {
-                            image = item;
+                            encodedImageLength += GetOptionalString(item, "result")?.Length ?? 0;
+
+                            if (images.Count >= ProviderResponseImageBuffer.MaximumImageCount
+                                || encodedImageLength > LocalCodexImageLimits.MaximumResponseBase64Length)
+                            {
+                                throw LocalCodexImageReader.CreateInvalidImageException();
+                            }
+
+                            images.Add(item);
                         }
 
                         limitReached |= IsUsageLimit(item, "failure", "type");
@@ -293,9 +303,9 @@ internal sealed class LocalCodexProtocol(
                     string responseText = answers.ToString();
 
                     if (completed.GetProperty("status").GetString() == "completed"
-                        && (image is not null || (!attemptedImage && hasTextAnswer)))
+                        && (images.Count > 0 || (!attemptedImage && hasTextAnswer)))
                     {
-                        return new LocalCodexTurnResult(threadId, modelId, image, responseText)
+                        return new LocalCodexTurnResult(threadId, modelId, Array.AsReadOnly(images.ToArray()), responseText)
                         {
                             ToolEvents = recorder.CreateSnapshot(),
                             Skill = recorder.Skill

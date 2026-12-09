@@ -370,6 +370,7 @@ public static class DependencyInjection
         services.AddSingleton<LocalCodexSettings>();
         services.AddLocalCodexSkills();
         services.AddSingleton<LocalCodexSkillReferenceTool>();
+        services.AddSingleton<LocalCodexImageReader>();
         services.AddSingleton<LocalCodexAppServer>();
         services.AddTransient<LocalCodexGenerationClient>();
         services.AddSingleton<IImageModelOptionCatalog, ImageModelOptionCatalog>();

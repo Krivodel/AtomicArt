@@ -1,5 +1,7 @@
 using System.Text.Json;
 
+using SkiaSharp;
+
 using FluentAssertions;
 using Moq;
 using Xunit;
@@ -16,7 +18,7 @@ namespace AtomicArt.Desktop.Tests.Services.Generation.LocalCodex;
 public sealed class LocalCodexProtocolTests
 {
     private const string DefaultInstructions = """
-        By default, create or edit an image, even if the description is short or ambiguous. Use the built-in image generator once per request. Use the supplied references and conversation context.
+        By default, create or edit an image, even if the description is short or ambiguous. Use the built-in image generator once per request unless the user explicitly requests multiple images. Use the supplied references and conversation context.
 
         Reply with text alone only when explicitly asked for information, explanations, recommendations, prompts, or a text response. Use plain text without Markdown. Quote recorded image prompts verbatim only when explicitly requested. If the exact prompt is unavailable, say so explicitly. Say if the image generator is unavailable. Do not run commands, use external tools, or modify files.
         """;
@@ -406,7 +408,7 @@ public sealed class LocalCodexProtocolTests
             .Be("Prompt guidance");
         events[4].Parameters.GetProperty("item").TryGetProperty("result", out _).Should().BeFalse();
         events[4].Parameters.GetProperty("item").GetProperty("revisedPrompt").GetString().Should().Be("A boat");
-        result.Image?.GetProperty("result").GetString().Should().Be("image-base64");
+        result.Images.Should().ContainSingle().Which.GetProperty("result").GetString().Should().Be("image-base64");
     }
 
     [Theory]
@@ -473,7 +475,7 @@ public sealed class LocalCodexProtocolTests
 
         reply.ThreadId.Should().Be("thread-1");
         reply.ModelId.Should().Be(options.ModelId);
-        reply.Image?.GetProperty("result").GetString().Should().Be("actual");
+        reply.Images.Should().ContainSingle().Which.GetProperty("result").GetString().Should().Be("actual");
         reply.Text.Should().Be("Updated the reflection.");
         reply.GetImageCall("hash").Should().Be(new GenerationChatImageCall("hash",
             "Warm lake light at dusk.\nKeep the boat.", false, "g1"));
@@ -487,6 +489,48 @@ public sealed class LocalCodexProtocolTests
         attachment.GetProperty("path").GetString().Should().Be(ReferencePath);
         requests.Where(line => !string.IsNullOrEmpty(line)).Should().HaveCount(2);
         request.RootElement.GetProperty("params").GetProperty("input").GetArrayLength().Should().Be(1);
+    }
+
+    [Fact]
+    public async Task GenerateAsync_WithMultipleImagesAndRepeatedNotification_CreatesOneOrderedAtlas()
+    {
+        byte[] firstImage = EncodedImageTestData.Create(1, 1, SKColors.Red);
+        byte[] secondImage = EncodedImageTestData.Create(1, 1, SKColors.Blue);
+        string first = CreateImageEvent("image-1", firstImage, "Red cube");
+        string second = CreateImageEvent("image-2", secondImage, "Blue sphere");
+        string unrelated = CreateImageEvent("other-image", secondImage, "Other turn", "other-turn");
+        using StringReader reader = new(TurnStart + string.Join("\n", first, unrelated, first, second) + "\n" + """
+            {"method":"turn/completed","params":{"threadId":"thread-1","turn":{"id":"turn-1","status":"completed"}}}
+            """);
+        using StringWriter writer = new();
+        LocalCodexProtocol protocol = LocalCodexTestFactory.CreateProtocol(reader, writer);
+
+        LocalCodexTurnResult turn = await protocol.GenerateAsync(Path.GetTempPath(), Array.Empty<object>(), null, CancellationToken.None);
+        byte[] atlasBytes = await LocalCodexTestFactory.CreateImageReader().ReadAsync(Path.GetTempPath(), turn, CancellationToken.None)
+            ?? throw new InvalidOperationException("The Codex images must produce an atlas.");
+
+        turn.Images.Select(image => image.GetProperty("revisedPrompt").GetString()).Should().Equal("Red cube", "Blue sphere");
+        using SKBitmap atlas = SKBitmap.Decode(atlasBytes);
+        atlas.Width.Should().Be(2);
+        atlas.Height.Should().Be(1);
+        atlas.GetPixel(0, 0).Should().Be(SKColors.Red);
+        atlas.GetPixel(1, 0).Should().Be(SKColors.Blue);
+        turn.GetImageCall("atlas").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GenerateAsync_WithTooManyImages_RejectsTheResponseWithoutReturningAPartialResult()
+    {
+        string events = string.Join("\n", Enumerable.Range(0, ProviderResponseImageBuffer.MaximumImageCount + 1)
+            .Select(index => CreateImageEvent($"image-{index}", new byte[] { 1 }, "Prompt")));
+        using StringReader reader = new(TurnStart + events + "\n");
+        using StringWriter writer = new();
+        LocalCodexProtocol protocol = LocalCodexTestFactory.CreateProtocol(reader, writer);
+
+        Func<Task> generate = () => protocol.GenerateAsync(Path.GetTempPath(), Array.Empty<object>(), null, CancellationToken.None);
+
+        (await generate.Should().ThrowAsync<GenerationAttemptException>()).Which.SafeErrorCode.Should()
+            .Be(GenerationProviderFailureErrorCodes.InvalidResponse);
     }
 
     [Theory]
@@ -538,7 +582,7 @@ public sealed class LocalCodexProtocolTests
         LocalCodexTurnResult reply = await protocol.GenerateAsync(Path.GetTempPath(), Array.Empty<object>(), null, CancellationToken.None);
 
         reply.Text.Should().Be("Image prompt:\nТихая бухта.\nТёплый свет.Here is the recorded prompt.");
-        reply.Image.Should().BeNull();
+        reply.Images.Should().BeEmpty();
     }
 
     [Theory]
@@ -589,7 +633,7 @@ public sealed class LocalCodexProtocolTests
             Path.GetTempPath(), Array.Empty<object>(), null, CancellationToken.None);
 
         reply.Text.Should().Be(Text);
-        reply.Image.Should().BeNull();
+        reply.Images.Should().BeEmpty();
     }
 
     [Theory]
@@ -616,7 +660,9 @@ public sealed class LocalCodexProtocolTests
 
         LocalCodexTurnResult reply = await protocol.GenerateAsync(Path.GetTempPath(), Array.Empty<object>(), null, CancellationToken.None);
 
-        reply.GetImageCall("hash").RevisedPrompt.Should().Be(string.IsNullOrEmpty(prompt) ? null : prompt);
+        GenerationChatImageCall call = reply.GetImageCall("hash")
+            ?? throw new InvalidOperationException("A single image must retain its generation metadata.");
+        call.RevisedPrompt.Should().Be(string.IsNullOrEmpty(prompt) ? null : prompt);
         reply.Text.Should().BeEmpty();
     }
 
@@ -697,6 +743,19 @@ public sealed class LocalCodexProtocolTests
         defaultEffort.Should().Be("high");
         using JsonDocument nextPageRequest = JsonDocument.Parse(writer.ToString().Split(Environment.NewLine)[1]);
         nextPageRequest.RootElement.GetProperty("params").GetProperty("cursor").GetString().Should().Be("page-2");
+    }
+
+    private static string CreateImageEvent(string id, byte[] image, string prompt, string turnId = "turn-1")
+    {
+        return JsonSerializer.Serialize(new
+        {
+            method = "item/completed",
+            @params = new
+            {
+                threadId = "thread-1", turnId,
+                item = new { id, type = "imageGeneration", status = "completed", result = Convert.ToBase64String(image), revisedPrompt = prompt }
+            }
+        });
     }
 
     private static string CreateTextEvent(string text, string phase)

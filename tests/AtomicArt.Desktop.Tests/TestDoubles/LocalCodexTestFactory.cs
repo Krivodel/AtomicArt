@@ -25,6 +25,11 @@ internal static class LocalCodexTestFactory
         return new LocalCodexAppServer(NullLogger<LocalCodexAppServer>.Instance, CreateReferenceTool());
     }
 
+    internal static LocalCodexImageReader CreateImageReader()
+    {
+        return new LocalCodexImageReader(TestApiConfiguration.CreateTrustedFileStreamFactory());
+    }
+
     internal static LocalCodexProtocol CreateProtocol(TextReader input, TextWriter output, string? systemPrompt = null)
     {
         return new LocalCodexProtocol(input, output, CreateReferenceTool(), systemPrompt);

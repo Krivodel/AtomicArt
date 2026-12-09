@@ -9,6 +9,15 @@ internal sealed class LocalCodexTurnRecorder
     private readonly List<GenerationChatToolEvent> _events = [];
     private readonly HashSet<string> _toolIds = new(StringComparer.Ordinal);
 
+    internal static JsonElement GetImageMetadata(JsonElement item)
+    {
+        Dictionary<string, JsonElement> metadata = item.EnumerateObject()
+            .Where(property => property.Name != "result")
+            .ToDictionary(property => property.Name, property => property.Value, StringComparer.Ordinal);
+
+        return JsonSerializer.SerializeToElement(metadata);
+    }
+
     internal void Record(string method, JsonElement parameters)
     {
         if (method is "item/started" or "item/completed")
@@ -63,12 +72,9 @@ internal sealed class LocalCodexTurnRecorder
 
     private static JsonElement RemoveImageContent(JsonElement parameters, JsonElement item)
     {
-        Dictionary<string, JsonElement> metadata = item.EnumerateObject()
-            .Where(property => property.Name != "result")
-            .ToDictionary(property => property.Name, property => property.Value, StringComparer.Ordinal);
         Dictionary<string, JsonElement> recorded = parameters.EnumerateObject()
             .ToDictionary(property => property.Name, property => property.Value, StringComparer.Ordinal);
-        recorded["item"] = JsonSerializer.SerializeToElement(metadata);
+        recorded["item"] = GetImageMetadata(item);
 
         return JsonSerializer.SerializeToElement(recorded);
     }

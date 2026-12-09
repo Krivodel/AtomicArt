@@ -3,14 +3,19 @@ using System.Text.Json;
 namespace AtomicArt.Desktop.Services.Generation.LocalCodex;
 
 internal sealed record LocalCodexTurnResult(
-    string ThreadId, string? ModelId, JsonElement? Image, string Text)
+    string ThreadId, string? ModelId, IReadOnlyList<JsonElement> Images, string Text)
 {
     internal IReadOnlyList<GenerationChatToolEvent>? ToolEvents { get; init; }
     internal GenerationChatSkill? Skill { get; init; }
 
-    internal GenerationChatImageCall GetImageCall(string hash)
+    internal GenerationChatImageCall? GetImageCall(string hash)
     {
-        JsonElement image = Image ?? throw new InvalidOperationException("A text reply has no image generation record.");
+        if (Images.Count != 1)
+        {
+            return null;
+        }
+
+        JsonElement image = Images[0];
 
         return new GenerationChatImageCall(hash, LocalCodexProtocol.GetOptionalString(image, "revisedPrompt"),
             image.TryGetProperty("transparentBackground", out JsonElement transparent)

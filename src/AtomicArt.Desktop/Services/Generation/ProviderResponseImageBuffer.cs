@@ -4,7 +4,8 @@ internal sealed class ProviderResponseImageBuffer : IAsyncDisposable
 {
     public int Count => _images.Count;
 
-    private const int MaximumImageCount = 64;
+    internal const int MaximumImageCount = 64;
+
     private readonly List<Stream> _images = [];
     private FileStream? _currentImage;
 

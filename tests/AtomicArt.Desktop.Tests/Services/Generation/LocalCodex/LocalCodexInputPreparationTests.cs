@@ -19,6 +19,53 @@ public sealed class LocalCodexInputPreparationTests
     private static readonly DateTime TimestampUtc = new(2026, 11, 24, 12, 0, 0, DateTimeKind.Utc);
 
     [Fact]
+    public async Task PrepareAsync_WithPersistedAtlas_PreservesEveryOriginalPromptWithoutEmbeddingImageBytes()
+    {
+        const string FirstPrompt = "Red cube.\r\n  Keep these spaces.  \n";
+        const string SecondPrompt = "Синий шар.\nМягкий свет.";
+        GenerationReference atlas = new("atlas-hash", "atlas.png", GenerationImageContentTypes.Png);
+        GenerationChatToolEvent first = new("item/completed", TimestampUtc, JsonSerializer.SerializeToElement(new
+        {
+            item = new { id = "image-1", type = "imageGeneration", status = "completed", revisedPrompt = FirstPrompt, generationId = "g1", result = "image-bytes-1" }
+        }));
+        GenerationChatToolEvent second = new("item/completed", TimestampUtc, JsonSerializer.SerializeToElement(new
+        {
+            item = new { id = "image-2", type = "imageGeneration", status = "completed", revisedPrompt = SecondPrompt, generationId = "g2", result = "image-bytes-2" }
+        }));
+        GenerationChatHistory history = new(new GenerationChatMessage[]
+        {
+            new GenerationChatMessage(false, "Two images", TimestampUtc, Array.Empty<GenerationReference>()),
+            new GenerationChatMessage(true, "Done", TimestampUtc, new GenerationReference[] { atlas })
+            {
+                ToolEvents = new GenerationChatToolEvent[] { first, first, second }
+            }
+        });
+        JsonSerializerOptions options = JsonFileSerializerOptions.Create();
+        GenerationChatHistory restored = JsonSerializer.Deserialize<GenerationChatHistory>(JsonSerializer.Serialize(history, options), options)
+            ?? throw new InvalidOperationException("The atlas history must deserialize.");
+        Mock<IGenerationReferenceStore> references = CreateReferences();
+        references.Setup(store => store.GetExistingFilePathAsync(atlas, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Path.GetFullPath(atlas.FileName));
+        using LocalCodexInputPreparation preparation = new(
+            references.Object, GenerationImageFormatRegistryTestFactory.Create(), TestLocalizationTextProvider.Default);
+
+        await preparation.PrepareAsync(CreateRequest(), restored, CancellationToken.None);
+
+        JsonElement inputs = JsonSerializer.SerializeToElement(preparation.Inputs);
+        inputs.GetArrayLength().Should().Be(4);
+        using JsonDocument reply = JsonDocument.Parse(inputs[1].GetProperty("text").GetString() ?? string.Empty);
+        JsonElement calls = reply.RootElement.GetProperty("imageGenerations");
+        calls.GetArrayLength().Should().Be(2);
+        calls[0].GetProperty("revisedPrompt").GetString().Should().Be(FirstPrompt);
+        calls[1].GetProperty("revisedPrompt").GetString().Should().Be(SecondPrompt);
+        calls[0].GetProperty("generationId").GetString().Should().Be("g1");
+        calls[1].GetProperty("generationId").GetString().Should().Be("g2");
+        calls[0].TryGetProperty("result", out _).Should().BeFalse();
+        calls[1].TryGetProperty("result", out _).Should().BeFalse();
+        reply.RootElement.TryGetProperty("imageGeneration", out _).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task PrepareAsync_WithPersistedSkill_PlacesOneExactCopyBeforeTheConversation()
     {
         GenerationChatSkill skill = new("test-skill", "# Skill\r\nСохрани исходный стиль.\n  Keep these spaces.  \n");
