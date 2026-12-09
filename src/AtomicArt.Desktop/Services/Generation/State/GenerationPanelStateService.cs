@@ -167,6 +167,7 @@ public sealed class GenerationPanelStateService : IGenerationPanelStateService
                 .Value,
             Quality = state.Quality,
             Complexity = state.Complexity,
+            AdditionalParameters = state.AdditionalParameters,
             CodexTextModelId = state.CodexTextModelId,
             CodexReasoningEffort = state.CodexReasoningEffort,
             CodexSkillId = state.CodexSkillId,

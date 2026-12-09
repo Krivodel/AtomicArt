@@ -53,6 +53,63 @@ public sealed class NanoBanana2PanelViewTests : AnimatedGalleryControlTestBase
         "GenerationOptionComboMinWidth";
     private const string PromptHeightResourceKey = "PromptHeight";
 
+    [Theory]
+    [InlineData(640d)]
+    [InlineData(1600d)]
+    public async Task AdditionalOptionIcons_WhenClicked_ResetOnlyTheirParameter(double panelWidth)
+    {
+        await DispatchAsync(() =>
+        {
+            using ShownPanelContext context = new(panelWidth, ExpandedPanelHeight);
+            UniversalNanoBananaPanelViewModel viewModel = context.ViewModel;
+            viewModel.SelectedModel = viewModel.AvailableModels.Single(model => model.Id == "openrouter-nano-banana-3");
+            GenerationModelParameterViewModel background = viewModel.AdditionalOptions.Single(option =>
+                option.Name == GenerationParameterNames.Background);
+            GenerationModelParameterViewModel detail = viewModel.AdditionalOptions.Single(option =>
+                option.Name == GenerationParameterNames.ReferenceDetail);
+            background.ApplyValue("transparent");
+            detail.ApplyValue("original");
+            ShowGenerationOptions(context);
+
+            ClickOptionResetButton(GetOptionResetButton(context.View, background.ResetCommand));
+
+            background.SelectedOption.Value.Should().Be("auto");
+            detail.SelectedOption.Value.Should().Be("original");
+            background.ApplyValue("opaque");
+            UpdateOptionsLayout(context.Window);
+
+            ClickOptionResetButton(GetOptionResetButton(context.View, detail.ResetCommand));
+
+            detail.SelectedOption.Value.Should().Be("auto");
+            background.SelectedOption.Value.Should().Be("opaque");
+        });
+    }
+
+    [Fact]
+    public async Task AdditionalOptions_WithNanoBanana3_UpdatesSelectedBackgroundThroughBinding()
+    {
+        await DispatchAsync(() =>
+        {
+            using UniversalNanoBananaPanelViewModel viewModel = CreateViewModel();
+            viewModel.SelectedModel = viewModel.AvailableModels.Single(model => model.Id == "openrouter-nano-banana-3");
+            AdditionalGenerationOptionsView view = new() { DataContext = viewModel };
+
+            Show(view, ExpandedPanelWidth, ExpandedPanelHeight, window =>
+            {
+                window.CaptureRenderedFrame();
+                ComboBox[] selectors = view.GetVisualDescendants().OfType<ComboBox>().ToArray();
+                selectors.Should().HaveCount(2);
+                GenerationModelParameterViewModel background = viewModel.AdditionalOptions.Single(option =>
+                    option.Name == GenerationParameterNames.Background);
+                ComboBox selector = selectors.Single(comboBox => ReferenceEquals(comboBox.DataContext, background));
+                selector.SelectedItem = background.Options.Single(option => option.Value == "transparent");
+
+                background.Value.GetString().Should().Be("transparent");
+                viewModel.HasAdditionalOptions.Should().BeTrue();
+            });
+        });
+    }
+
     [Fact]
     public async Task GenerationOptions_WithDefaultFrameScheduler_WhenPanelWidens_StartsAnimatedTransition()
     {

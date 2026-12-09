@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace AtomicArt.Desktop.Services.Generation.State;
 
 public sealed class GenerationPanelState
@@ -9,6 +11,7 @@ public sealed class GenerationPanelState
     public double? Temperature { get; init; }
     public string? Quality { get; init; }
     public string? Complexity { get; init; }
+    public IReadOnlyDictionary<string, JsonElement>? AdditionalParameters { get; init; }
     public string? ThinkingLevel { get; init; }
     public string? CodexTextModelId { get; init; }
     public string? CodexReasoningEffort { get; init; }

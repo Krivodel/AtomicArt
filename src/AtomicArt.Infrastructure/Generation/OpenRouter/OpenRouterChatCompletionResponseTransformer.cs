@@ -36,6 +36,18 @@ internal sealed class OpenRouterChatCompletionResponseTransformer : IDisposable
                     continue;
                 }
 
+                if (document.RootElement.TryGetProperty("model", out JsonElement model)
+                    && model.ValueKind == JsonValueKind.String
+                    && string.Equals(model.GetString(), GenerationProviderModelIds.NanoBanana3, StringComparison.Ordinal)
+                    && choice.TryGetProperty("finish_reason", out JsonElement finishReason)
+                    && finishReason.ValueKind == JsonValueKind.String
+                    && string.Equals(finishReason.GetString(), "length", StringComparison.Ordinal))
+                {
+                    throw new OpenRouterImageException(
+                        ImageGenerationProviderFailureKind.InvalidResponse,
+                        "The OpenRouter image response was truncated at its output token limit.");
+                }
+
                 if (message.TryGetProperty("images", out JsonElement messageImages)
                     && messageImages.ValueKind == JsonValueKind.Array
                     && messageImages.GetArrayLength() > 0)
@@ -56,7 +68,7 @@ internal sealed class OpenRouterChatCompletionResponseTransformer : IDisposable
                 "The OpenRouter chat response did not contain an image data URL.");
         }
 
-        using Utf8JsonWriter writer = new(destination);
+        await using Utf8JsonWriter writer = new(destination);
         writer.WriteStartObject();
         writer.WriteStartArray("data");
 

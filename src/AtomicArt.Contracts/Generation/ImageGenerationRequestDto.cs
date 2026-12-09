@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace AtomicArt.Contracts.Generation;
 
 public sealed record ImageGenerationRequestDto(
@@ -11,4 +13,5 @@ public sealed record ImageGenerationRequestDto(
     string? ThinkingLevel = null,
     string? Quality = null,
     bool IncludeTemperature = true,
-    string? Complexity = null);
+    string? Complexity = null,
+    IReadOnlyDictionary<string, JsonElement>? AdditionalParameters = null);

@@ -34,6 +34,9 @@ public sealed partial class UniversalNanoBananaPanelViewModel
 
     private void ApplyPresetParameters(ImageModelOption model, GenerationRequestSettings settings)
     {
+        ApplyAdditionalParameterValues(settings.Parameters.ToDictionary(
+            parameter => parameter.Key, parameter => parameter.Value.Value, StringComparer.Ordinal));
+
         foreach (PresetParameterBinding binding in PresetParameterBindings)
         {
             if (binding.IsSupported(this))

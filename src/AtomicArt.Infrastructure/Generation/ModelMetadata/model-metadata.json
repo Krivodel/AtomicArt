@@ -344,6 +344,31 @@
       "maxPromptLength": 131072,
       "resolutions": ["1K", "2K", "4K"],
       "supportsTemperature": false,
+      "thinking": {
+        "levels": [
+          { "value": "minimal", "localizationKey": "Generation.Thinking.LowLevel" },
+          { "value": "medium", "localizationKey": "Generation.Thinking.Medium" },
+          { "value": "high", "localizationKey": "Generation.Thinking.High" }
+        ],
+        "default": "high"
+      },
+      "extendDefaultParameters": true,
+      "parameters": {
+        "background": {
+          "type": "string", "required": false, "defaultValue": "auto",
+          "allowedValues": ["auto", "transparent", "opaque"],
+          "presentation": { "labelLocalizationKey": "Generation.Background.Label", "valueLocalizationKeys": {
+            "auto": "Generation.Options.Auto", "transparent": "Generation.Background.Transparent", "opaque": "Generation.Background.Opaque"
+          } }
+        },
+        "referenceDetail": {
+          "type": "string", "required": false, "defaultValue": "auto",
+          "allowedValues": ["auto", "low", "high", "original"],
+          "presentation": { "labelLocalizationKey": "Generation.ReferenceDetail.Label", "valueLocalizationKeys": {
+            "auto": "Generation.Options.Auto", "low": "Generation.ReferenceDetail.Low", "high": "Generation.ReferenceDetail.High", "original": "Generation.ReferenceDetail.Original"
+          } }
+        }
+      },
       "pricing": {
         "currencyCode": "USD",
         "inputTokenUsdPerMillion": 1.50,

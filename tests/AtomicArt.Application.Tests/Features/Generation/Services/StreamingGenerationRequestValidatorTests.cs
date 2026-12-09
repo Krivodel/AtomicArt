@@ -18,6 +18,42 @@ public sealed class StreamingGenerationRequestValidatorTests
     private static readonly Guid LogicalGenerationId =
         Guid.Parse("11111111-1111-1111-1111-111111111111");
 
+    [Theory]
+    [InlineData("minimal", "auto", "auto", true)]
+    [InlineData("medium", "transparent", "low", true)]
+    [InlineData("high", "opaque", "high", true)]
+    [InlineData("high", "auto", "original", true)]
+    [InlineData("low", "auto", "auto", false)]
+    [InlineData("high", "checkerboard", "auto", false)]
+    [InlineData("medium", "auto", "medium", false)]
+    public async Task ValidateAsync_WithNanoBanana3_EnforcesSupportedThinkingAndImageOptions(
+        string thinking, string background, string referenceDetail, bool isSupported)
+    {
+        const string ModelId = "openrouter-nano-banana-3";
+        TestContext context = CreateContext(ModelId);
+        Dictionary<string, JsonElement> parameters = new(StringComparer.Ordinal)
+        {
+            [GenerationParameterNames.AspectRatio] = JsonSerializer.SerializeToElement("auto"),
+            [GenerationParameterNames.Resolution] = JsonSerializer.SerializeToElement("2K"),
+            [GenerationParameterNames.ThinkingLevel] = JsonSerializer.SerializeToElement(thinking),
+            [GenerationParameterNames.Background] = JsonSerializer.SerializeToElement(background),
+            [GenerationParameterNames.ReferenceDetail] = JsonSerializer.SerializeToElement(referenceDetail)
+        };
+
+        Result<StreamingImageGenerationRequest> result = await context.Validator.ValidateAsync(
+            CreateMetadata(parameters, ModelId), Array.Empty<IGenerationAttachmentSource>(),
+            context.ModelDefinition, CancellationToken.None);
+
+        result.IsSuccess.Should().Be(isSupported);
+
+        if (isSupported)
+        {
+            result.Value?.ThinkingLevel.Should().Be(thinking);
+            result.Value?.Parameters[GenerationParameterNames.Background].GetString().Should().Be(background);
+            result.Value?.Parameters[GenerationParameterNames.ReferenceDetail].GetString().Should().Be(referenceDetail);
+        }
+    }
+
     [Fact]
     public async Task ValidateAsync_WithUnknownParameter_ReturnsValidationError()
     {

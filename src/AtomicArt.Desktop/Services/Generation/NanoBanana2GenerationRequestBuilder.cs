@@ -26,7 +26,8 @@ public sealed class NanoBanana2GenerationRequestBuilder : IGenerationModelServic
         string? thinkingLevel = null,
         string? quality = null,
         bool includeTemperature = true,
-        string? complexity = null)
+        string? complexity = null,
+        IReadOnlyDictionary<string, JsonElement>? additionalParameters = null)
     {
         ValidateRequestParameters(
             selectedModel,
@@ -50,7 +51,8 @@ public sealed class NanoBanana2GenerationRequestBuilder : IGenerationModelServic
             validatedThinkingLevel,
             quality,
             includeTemperature,
-            complexity);
+            complexity,
+            additionalParameters);
     }
 
     internal ImageGenerationRequestDto CreateValidatedRequest(NanoBanana2GenerationParameters parameters)
@@ -68,7 +70,8 @@ public sealed class NanoBanana2GenerationRequestBuilder : IGenerationModelServic
             parameters.ThinkingLevel,
             parameters.Quality,
             parameters.IncludeTemperature,
-            parameters.Complexity);
+            parameters.Complexity,
+            parameters.AdditionalParameters);
     }
 
     internal GenerationStartSnapshot CreateStartSnapshot(

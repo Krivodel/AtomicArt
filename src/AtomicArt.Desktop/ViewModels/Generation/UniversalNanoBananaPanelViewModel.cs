@@ -49,7 +49,8 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
     public bool UsesGptImageQuality => string.Equals(
         SelectedModel?.Provider, GenerationProviderIds.OpenRouter, StringComparison.Ordinal)
         && IsGptImageModel(SelectedModel?.ProviderModelId);
-    public bool SupportsGenerationOptions => IsLocalCodexSelected || SupportsTemperature || SupportsQuality || SupportsComplexity;
+    public bool SupportsGenerationOptions => IsLocalCodexSelected || SupportsTemperature || SupportsThinkingLevel
+        || SupportsQuality || SupportsComplexity || AdditionalOptions.Count > 0;
     public IReadOnlyList<GenerationModelThinkingLevelMetadataDto> ThinkingLevels =>
         SelectedModel?.Thinking?.Levels ?? [];
     public bool SupportsThinkingLevel => SelectedModel?.Thinking is not null;
@@ -386,6 +387,11 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
         OnPropertyChanged(nameof(TemperatureText));
         OnPropertyChanged(nameof(AttachmentCounterText));
 
+        foreach (GenerationModelParameterViewModel option in AdditionalOptions)
+        {
+            option.RefreshLocalization();
+        }
+
         foreach (GenerationOptionViewModel option in AspectRatioOptions)
         {
             option.RefreshLocalization();
@@ -413,6 +419,12 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
         }
 
         _isDisposed = true;
+
+        foreach (GenerationModelParameterViewModel option in AdditionalOptions)
+        {
+            option.PropertyChanged -= OnAdditionalOptionChanged;
+        }
+
         Quote.PropertyChanged -= OnQuoteChanged;
 
         if (_codexSettings is not null)
@@ -1099,7 +1111,8 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
             SupportsQuality ? SelectedQuality.ToLowerInvariant() : null,
             SupportsTemperature,
             SupportsComplexity ? SelectedComplexity?.ToLowerInvariant() : null,
-            CreateCodexTurnOptions());
+            CreateCodexTurnOptions(),
+            AdditionalParameters: AdditionalOptions.Count > 0 ? GetAdditionalParameterValues() : null);
     }
 
     private void RefreshAttachmentState()
@@ -1314,6 +1327,7 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
             SelectedModel = selectedModel;
             SelectedQuality = ResolveQuality(state.Quality);
             SelectedComplexity = ResolveComplexity(state.Complexity);
+            ApplyAdditionalParameterValues(state.AdditionalParameters);
             ApplyCompatibleImageSize(selectedModel, state.AspectRatio, state.Resolution);
             Temperature = GenerationPanelOptionCompatibility.ResolveTemperature(
                 state.Temperature,
@@ -1440,6 +1454,7 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
             Temperature = SupportsTemperature ? Temperature : null,
             Quality = SelectedQuality.ToLowerInvariant(),
             Complexity = SelectedComplexity?.ToLowerInvariant(),
+            AdditionalParameters = AdditionalOptions.Count > 0 ? GetAdditionalParameterValues() : null,
             ThinkingLevel = SelectedThinkingLevel?.Value
                 ?? _rememberedThinkingLevelValue,
             CodexTextModelId = _savedCodexModelId,
@@ -1542,6 +1557,7 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
         UpdateAspectRatioOptions(null);
         UpdateQualityOptions();
         UpdateComplexityOptions();
+        UpdateAdditionalOptions();
 
         try
         {
@@ -1700,6 +1716,7 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
 
             SynchronizeSelectedQualityOption();
             UpdateComplexityOptions();
+            UpdateAdditionalOptions();
             NotifySelectedModelMetadataChanged();
 
             ApplyCompatibleSelectionValues(

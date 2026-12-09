@@ -111,7 +111,18 @@ public sealed class JsonModelMetadataStartupLoaderTests
         metadata.Resolutions.Should().Equal("1K", "2K", "4K");
         metadata.Attachments.MaxCount.Should().Be(14);
         metadata.AspectRatios.Should().Equal(ApiModelMetadataTestCatalog.LoadNanoBanana2Metadata().AspectRatios);
-        metadata.Thinking.Should().BeNull();
+        if (providerModelId == GenerationProviderModelIds.NanoBanana3)
+        {
+            metadata.Thinking?.Levels.Select(level => level.Value).Should().Equal("minimal", "medium", "high");
+            metadata.Thinking?.Default.Should().Be("high");
+            metadata.Parameters?.Select(parameter => parameter.Name).Should().BeEquivalentTo(
+                GenerationParameterNames.AspectRatio, GenerationParameterNames.Resolution,
+                GenerationParameterNames.ThinkingLevel, GenerationParameterNames.Background, GenerationParameterNames.ReferenceDetail);
+        }
+        else
+        {
+            metadata.Thinking.Should().BeNull();
+        }
         metadata.SupportsTemperature.Should().BeFalse();
         metadata.Pricing.InputTokenUsdPerMillion.Should().Be(1.50m);
         metadata.Pricing.TextOutputTokenUsdPerMillion.Should().Be(7.50m);

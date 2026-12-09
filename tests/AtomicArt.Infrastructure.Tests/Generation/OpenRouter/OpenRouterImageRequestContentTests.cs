@@ -17,9 +17,6 @@ public sealed class OpenRouterImageRequestContentTests
     [InlineData("openrouter-nano-banana-2-1", GenerationProviderModelIds.NanoBanana21, "1K", "auto")]
     [InlineData("openrouter-nano-banana-2-1", GenerationProviderModelIds.NanoBanana21, "2K", "1:8")]
     [InlineData("openrouter-nano-banana-2-1", GenerationProviderModelIds.NanoBanana21, "4K", "8:1")]
-    [InlineData("openrouter-nano-banana-3", GenerationProviderModelIds.NanoBanana3, "1K", "auto")]
-    [InlineData("openrouter-nano-banana-3", GenerationProviderModelIds.NanoBanana3, "2K", "1:8")]
-    [InlineData("openrouter-nano-banana-3", GenerationProviderModelIds.NanoBanana3, "4K", "8:1")]
     public async Task ReadAsByteArrayAsync_WithNanoBananaImageModel_PreservesImageOptionsAndReferences(
         string modelId,
         string providerModelId,

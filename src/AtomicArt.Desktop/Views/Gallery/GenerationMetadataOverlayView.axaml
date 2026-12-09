@@ -121,7 +121,7 @@
                                         </ItemsControl.ItemsPanel>
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate x:DataType="gallery:GenerationMetadataRow">
-                                                <Grid ColumnDefinitions="1.25*,1.15*,*"
+                                                <Grid ColumnDefinitions="*,*,*"
                                                       ColumnSpacing="14"
                                                       Grid.IsSharedSizeScope="True">
                                                     <ContentControl ContentTemplate="{StaticResource MetadataFieldTemplate}"

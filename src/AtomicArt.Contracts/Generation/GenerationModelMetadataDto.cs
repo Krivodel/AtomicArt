@@ -18,4 +18,5 @@ public sealed record GenerationModelMetadataDto(
     GenerationModelThinkingMetadataDto? Thinking = null,
     IReadOnlyList<GenerationModelParameterMetadataDto>? Parameters = null,
     GenerationModelTransportLimitsDto? TransportLimits = null,
-    bool SupportsTemperature = true);
+    bool SupportsTemperature = true,
+    bool ExtendDefaultParameters = false);

@@ -1,0 +1,35 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:controls="using:AtomicArt.Desktop.Controls.Generation"
+             xmlns:generation="using:AtomicArt.Desktop.ViewModels.Generation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="AtomicArt.Desktop.Views.Generation.AdditionalGenerationOptionsView"
+             x:DataType="generation:UniversalNanoBananaPanelViewModel">
+    <ItemsControl ItemsSource="{Binding AdditionalOptions}">
+        <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+                <StackPanel Classes="additional-generation-options"
+                            Spacing="12" />
+            </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="generation:GenerationModelParameterViewModel">
+                <controls:GenerationOptionSelector ResetButtonName="{Binding Label}"
+                                                   ResetIcon="{Binding Name, Converter={StaticResource GenerationParameterNameToIconConverter}}"
+                                                   ResetCommand="{Binding ResetCommand}">
+                    <controls:GenerationOptionSelector.Selector>
+                        <ComboBox HorizontalAlignment="Stretch"
+                                  AutomationProperties.Name="{Binding Label}"
+                                  ItemsSource="{Binding Options}"
+                                  SelectedItem="{Binding SelectedOption, Mode=TwoWay}">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate x:DataType="generation:GenerationOptionViewModel">
+                                    <TextBlock Text="{Binding DisplayName}" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                    </controls:GenerationOptionSelector.Selector>
+                </controls:GenerationOptionSelector>
+            </DataTemplate>
+        </ItemsControl.ItemTemplate>
+    </ItemsControl>
+</UserControl>

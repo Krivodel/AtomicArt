@@ -14,6 +14,47 @@ namespace AtomicArt.Infrastructure.Tests.Generation.OpenRouter;
 
 public sealed class OpenRouterChatCompletionRequestContentTests
 {
+    [Theory]
+    [InlineData("minimal", "auto", "auto")]
+    [InlineData("medium", "transparent", "low")]
+    [InlineData("high", "opaque", "high")]
+    [InlineData("high", "auto", "original")]
+    public async Task ReadAsByteArrayAsync_WithNanoBanana3_SendsSupportedOptionsWithoutSingleImageLimit(
+        string thinkingLevel, string background, string referenceDetail)
+    {
+        byte[] image = [1, 2, 3, 4];
+        Dictionary<string, JsonElement> parameters = new(StringComparer.Ordinal)
+        {
+            [GenerationParameterNames.Background] = JsonSerializer.SerializeToElement(background),
+            [GenerationParameterNames.ReferenceDetail] = JsonSerializer.SerializeToElement(referenceDetail)
+        };
+        StreamingGenerationProviderContext context = CreateContext("4K", "1:8", thinkingLevel,
+            new IGenerationAttachmentSource[] { new TestAttachmentSource(image) },
+            "openrouter-nano-banana-3", parameters);
+        using OpenRouterChatCompletionRequestContent content = new(context, null);
+
+        byte[] serialized = await content.ReadAsByteArrayAsync();
+
+        content.Headers.ContentLength.Should().Be(serialized.LongLength);
+        using JsonDocument document = JsonDocument.Parse(serialized);
+        JsonElement root = document.RootElement;
+        root.GetProperty("model").GetString().Should().Be(GenerationProviderModelIds.NanoBanana3);
+        root.GetProperty("reasoning").GetProperty("effort").GetString().Should().Be(thinkingLevel);
+        root.GetProperty("image_config").GetProperty("background").GetString().Should().Be(background);
+        root.GetProperty("image_config").GetProperty("image_size").GetString().Should().Be("4K");
+        root.GetProperty("image_config").GetProperty("aspect_ratio").GetString().Should().Be("1:8");
+        JsonElement user = root.GetProperty("messages")[1].GetProperty("content");
+        user[0].GetProperty("text").GetString().Should().Be(context.Request.Prompt);
+        user[1].GetProperty("image_url").GetProperty("detail").GetString().Should().Be(referenceDetail);
+        user[1].GetProperty("image_url").GetProperty("url").GetString()
+            .Should().Be($"data:image/png;base64,{Convert.ToBase64String(image)}");
+        root.TryGetProperty("n", out _).Should().BeFalse();
+        root.TryGetProperty("temperature", out _).Should().BeFalse();
+        root.TryGetProperty("service_tier", out _).Should().BeFalse();
+        root.TryGetProperty("max_tokens", out _).Should().BeFalse();
+        root.TryGetProperty("tools", out _).Should().BeFalse();
+    }
+
     [Fact]
     public async Task ReadAsStringAsync_WithFourKAndFixedAspectRatio_SendsImageConfiguration()
     {
@@ -85,10 +126,12 @@ public sealed class OpenRouterChatCompletionRequestContentTests
         string resolution,
         string aspectRatio,
         string? thinkingLevel,
-        IReadOnlyList<IGenerationAttachmentSource>? attachments = null)
+        IReadOnlyList<IGenerationAttachmentSource>? attachments = null,
+        string modelId = "openrouter-nano-banana-pro",
+        IReadOnlyDictionary<string, JsonElement>? parameters = null)
     {
         GenerationModelMetadataDto metadata = ApiModelMetadataTestCatalog.LoadCatalog()
-            .Models.Single(model => model.Id == "openrouter-nano-banana-pro");
+            .Models.Single(model => model.Id == modelId);
         StreamingImageGenerationRequest request = new(
             Guid.Parse("b06c4d8c-2d05-4fce-a005-2ec1e3da9b82"),
             1,
@@ -98,7 +141,7 @@ public sealed class OpenRouterChatCompletionRequestContentTests
             resolution,
             1d,
             thinkingLevel,
-            new Dictionary<string, JsonElement>(),
+            parameters ?? new Dictionary<string, JsonElement>(),
             attachments ?? []);
 
         return new StreamingGenerationProviderContext(

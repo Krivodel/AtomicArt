@@ -190,6 +190,7 @@
                                             </ComboBox>
                                         </controls:GenerationOptionSelector.Selector>
                                     </controls:GenerationOptionSelector>
+                                    <views:AdditionalGenerationOptionsView IsVisible="{Binding HasAdditionalOptions}" />
                                     <controls:GenerationOptionSelector IsVisible="{Binding SupportsThinkingLevel}"
                                                                        ResetIcon="{StaticResource AppBrainIcon}"
                                                                        ResetCommand="{Binding ResetThinkingLevelCommand}">

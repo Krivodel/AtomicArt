@@ -88,9 +88,7 @@ internal static class GenerationModelMetadataDomainMapper
                 pricing.InputImageTokens,
                 pricing.OutputImageTokensByResolution),
             Thinking = thinking,
-            Parameters = metadata.Parameters is { Count: > 0 }
-                ? CreateParameterSnapshot(metadata.Parameters)
-                : CreateParameterMetadata(constraints),
+            Parameters = CreateModelParameterMetadata(metadata, constraints),
             TransportLimits = CreateTransportLimitsSnapshot(
                 metadata.TransportLimits,
                 constraints)
@@ -212,6 +210,35 @@ internal static class GenerationModelMetadataDomainMapper
         }
 
         return snapshot.AsReadOnly();
+    }
+
+    private static IReadOnlyList<GenerationModelParameterMetadataDto> CreateModelParameterMetadata(
+        GenerationModelMetadataDto metadata,
+        GenerationModelConstraints constraints)
+    {
+        if (metadata.Parameters is not { Count: > 0 })
+        {
+            return CreateParameterMetadata(constraints);
+        }
+
+        IReadOnlyList<GenerationModelParameterMetadataDto> configured = CreateParameterSnapshot(metadata.Parameters);
+
+        if (!metadata.ExtendDefaultParameters)
+        {
+            return configured;
+        }
+
+        Dictionary<string, GenerationModelParameterMetadataDto> parameters = CreateParameterMetadata(constraints)
+            .Where(parameter => metadata.SupportsTemperature
+                || !string.Equals(parameter.Name, GenerationParameterNames.Temperature, StringComparison.Ordinal))
+            .ToDictionary(parameter => parameter.Name, StringComparer.Ordinal);
+
+        foreach (GenerationModelParameterMetadataDto parameter in configured)
+        {
+            parameters[parameter.Name] = parameter;
+        }
+
+        return parameters.Values.ToArray();
     }
 
     private static IReadOnlyList<GenerationModelParameterMetadataDto> CreateParameterMetadata(

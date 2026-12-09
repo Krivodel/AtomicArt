@@ -6,8 +6,7 @@ internal static class OpenRouterImageModelPolicy
 {
     private static readonly HashSet<string> ImageApiModelIds = new(StringComparer.Ordinal)
     {
-        GenerationProviderModelIds.NanoBanana21,
-        GenerationProviderModelIds.NanoBanana3
+        GenerationProviderModelIds.NanoBanana21
     };
 
     public static bool UsesImageApi(string providerModelId)

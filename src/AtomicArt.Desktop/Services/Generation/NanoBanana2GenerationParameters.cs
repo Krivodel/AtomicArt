@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 using AtomicArt.Contracts.Generation;
 using AtomicArt.Desktop.Services.Generation.LocalCodex;
 
@@ -17,4 +19,5 @@ public sealed record NanoBanana2GenerationParameters(
     bool IncludeTemperature = true,
     string? Complexity = null,
     LocalCodexTurnOptions? CodexTurnOptions = null,
-    GenerationChatBatch? ChatBatch = null);
+    GenerationChatBatch? ChatBatch = null,
+    IReadOnlyDictionary<string, JsonElement>? AdditionalParameters = null);

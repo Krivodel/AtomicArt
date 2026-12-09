@@ -631,9 +631,9 @@ public sealed class UniversalNanoBananaPanelViewModelTests
     }
 
     [Theory]
-    [InlineData("openrouter-nano-banana-2-1")]
-    [InlineData("openrouter-nano-banana-3")]
-    public async Task GenerateCommand_WithNanoBananaImageModelFourK_OmitsUnsupportedOptions(string modelId)
+    [InlineData("openrouter-nano-banana-2-1", null)]
+    [InlineData("openrouter-nano-banana-3", "high")]
+    public async Task GenerateCommand_WithNanoBananaImageModelFourK_OmitsUnsupportedOptions(string modelId, string? thinkingLevel)
     {
         CapturingGenerationRunDispatcher dispatcher = new();
         using UniversalNanoBananaPanelViewModel viewModel = CreateViewModel(dispatcher: dispatcher);
@@ -650,10 +650,49 @@ public sealed class UniversalNanoBananaPanelViewModelTests
         request.Request.ModelId.Should().Be(modelId);
         request.Request.Resolution.Should().Be("4K");
         request.Request.IncludeTemperature.Should().BeFalse();
-        request.Request.ThinkingLevel.Should().BeNull();
+        request.Request.ThinkingLevel.Should().Be(thinkingLevel);
         viewModel.SupportsTemperature.Should().BeFalse();
-        viewModel.SupportsThinkingLevel.Should().BeFalse();
+        viewModel.SupportsThinkingLevel.Should().Be(thinkingLevel is not null);
         viewModel.ErrorMessage.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GenerateCommand_WithNanoBanana3AdditionalOptions_PassesValuesAndPersistsHistorySettings()
+    {
+        CapturingGenerationRunDispatcher dispatcher = new();
+        using UniversalNanoBananaPanelViewModel viewModel = CreateViewModel(dispatcher: dispatcher);
+        viewModel.SelectedModel = GetModel(viewModel, "openrouter-nano-banana-3");
+        viewModel.Prompt = "Разложи изображение на отдельные объекты.";
+        GenerationModelParameterViewModel background = viewModel.AdditionalOptions.Single(option => option.Name == GenerationParameterNames.Background);
+        GenerationModelParameterViewModel detail = viewModel.AdditionalOptions.Single(option => option.Name == GenerationParameterNames.ReferenceDetail);
+        background.SelectedOption = background.Options.Single(option => option.Value == "transparent");
+        detail.SelectedOption = detail.Options.Single(option => option.Value == "original");
+
+        await viewModel.GenerateCommand.ExecuteAsync(null);
+
+        GenerationRunRequest request = dispatcher.CapturedRequest
+            ?? throw new InvalidOperationException("Generation request was not captured.");
+        viewModel.SupportsGenerationOptions.Should().BeTrue();
+        request.Request.ThinkingLevel.Should().Be("minimal");
+        request.Request.AdditionalParameters?[GenerationParameterNames.Background].GetString().Should().Be("transparent");
+        request.Request.AdditionalParameters?[GenerationParameterNames.ReferenceDetail].GetString().Should().Be("original");
+        request.StartSnapshot.RequestSettings?.GetString(GenerationParameterNames.Background).Should().Be("transparent");
+        request.StartSnapshot.RequestSettings?.GetString(GenerationParameterNames.ReferenceDetail).Should().Be("original");
+    }
+
+    [Fact]
+    public async Task GenerateCommand_AfterSwitchingFromNanoBanana3_DoesNotSendUnsupportedParameters()
+    {
+        CapturingGenerationRunDispatcher dispatcher = new();
+        using UniversalNanoBananaPanelViewModel viewModel = CreateViewModel(dispatcher: dispatcher);
+        viewModel.SelectedModel = GetModel(viewModel, "openrouter-nano-banana-3");
+        viewModel.SelectedModel = GetModel(viewModel, "openrouter-nano-banana-2-1");
+        viewModel.Prompt = "Generate an image.";
+
+        await viewModel.GenerateCommand.ExecuteAsync(null);
+
+        viewModel.AdditionalOptions.Should().BeEmpty();
+        dispatcher.CapturedRequest?.Request.AdditionalParameters.Should().BeNull();
     }
 
     [Fact]
@@ -2121,15 +2160,18 @@ public sealed class UniversalNanoBananaPanelViewModelTests
         savedState.ThinkingLevel.Should().Be("high");
     }
 
-    [Fact]
-    public void ResetThinkingLevelCommand_WithChangedLevel_RestoresApiDefaultAndSavesPanelState()
+    [Theory]
+    [InlineData("nano-banana-2")]
+    [InlineData("openrouter-nano-banana-3")]
+    public void ResetThinkingLevelCommand_WithChangedLevel_RestoresApiDefaultAndSavesPanelState(string modelId)
     {
         RecordingGenerationPanelStateService stateService = new();
-        UniversalNanoBananaPanelViewModel viewModel = CreateViewModel(
+        using UniversalNanoBananaPanelViewModel viewModel = CreateViewModel(
             generationPanelStateService: stateService);
+        viewModel.SelectedModel = GetModel(viewModel, modelId);
         GenerationModelThinkingMetadataDto thinking = GetSelectedModel(viewModel).Thinking
             ?? throw new InvalidOperationException("Selected model must support thinking levels.");
-        viewModel.SelectedThinkingLevel = viewModel.ThinkingLevels.Single(level => level.Value == "high");
+        viewModel.SelectedThinkingLevel = viewModel.ThinkingLevels.First(level => level.Value != thinking.Default);
         stateService.SavedStates.Clear();
 
         viewModel.ResetThinkingLevelCommand.Execute(null);

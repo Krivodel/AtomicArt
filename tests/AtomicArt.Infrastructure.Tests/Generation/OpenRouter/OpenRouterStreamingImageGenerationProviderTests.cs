@@ -108,7 +108,7 @@ public sealed class OpenRouterStreamingImageGenerationProviderTests
 
     [Theory]
     [InlineData("openrouter-nano-banana-2", "/api/v1/chat/completions")]
-    [InlineData("openrouter-nano-banana-3", "/api/v1/images")]
+    [InlineData("openrouter-nano-banana-3", "/api/v1/chat/completions")]
     [InlineData("openrouter-nano-banana-2-lite", "/api/v1/chat/completions")]
     [InlineData("openrouter-nano-banana-pro", "/api/v1/chat/completions")]
     [InlineData("openrouter-gpt-image-2", "/api/v1/images")]

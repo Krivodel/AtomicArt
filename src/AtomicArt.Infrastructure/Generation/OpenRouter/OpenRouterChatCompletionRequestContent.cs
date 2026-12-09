@@ -24,7 +24,7 @@ internal sealed class OpenRouterChatCompletionRequestContent : HttpContent
         _context = context ?? throw new ArgumentNullException(nameof(context));
         _prefix = CreatePrefix(context);
         _attachmentPrefixes = context.Request.Attachments
-            .Select((attachment, index) => CreateAttachmentPrefix(attachment, index))
+            .Select(attachment => CreateAttachmentPrefix(attachment, context))
             .ToList();
         _suffix = CreateSuffix(context, providerTag);
         _contentLength = CalculateContentLength();
@@ -74,7 +74,11 @@ internal sealed class OpenRouterChatCompletionRequestContent : HttpContent
         StringBuilder builder = new("{\"model\":");
         builder.Append(JsonSerializer.Serialize(context.ProviderModelId));
         builder.Append(",\"messages\":[{\"role\":\"system\",\"content\":");
-        builder.Append(JsonSerializer.Serialize(GoogleInteractionsImageOutputContract.SystemInstruction));
+        string instruction = IsNanoBanana3(context)
+            ? GoogleInteractionsImageOutputContract.SystemInstruction
+                + " Return all requested image outputs. For layer decomposition, return each layer as a separate aligned image."
+            : GoogleInteractionsImageOutputContract.SystemInstruction;
+        builder.Append(JsonSerializer.Serialize(instruction));
         builder.Append("},{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":");
         builder.Append(JsonSerializer.Serialize(context.Request.Prompt));
         builder.Append("}");
@@ -83,11 +87,15 @@ internal sealed class OpenRouterChatCompletionRequestContent : HttpContent
 
     private static byte[] CreateAttachmentPrefix(
         IGenerationAttachmentSource attachment,
-        int index)
+        StreamingGenerationProviderContext context)
     {
         ArgumentNullException.ThrowIfNull(attachment);
 
-        string prefix = $",{{\"type\":\"image_url\",\"image_url\":{{\"url\":\"data:{attachment.Metadata.ContentType};base64,";
+        string detail = IsNanoBanana3(context)
+            && context.Request.Parameters.TryGetValue(GenerationParameterNames.ReferenceDetail, out JsonElement value)
+            ? $"\"detail\":{value.GetRawText()},"
+            : string.Empty;
+        string prefix = $",{{\"type\":\"image_url\",\"image_url\":{{{detail}\"url\":\"data:{attachment.Metadata.ContentType};base64,";
         return Encoding.UTF8.GetBytes(prefix);
     }
 
@@ -104,16 +112,38 @@ internal sealed class OpenRouterChatCompletionRequestContent : HttpContent
             builder.Append(JsonSerializer.Serialize(context.Request.AspectRatio));
         }
 
-        builder.Append("},\"temperature\":");
-        builder.Append(JsonSerializer.Serialize(context.Request.Temperature));
+        bool isNanoBanana3 = IsNanoBanana3(context);
+
+        if (isNanoBanana3
+            && context.Request.Parameters.TryGetValue(GenerationParameterNames.Background, out JsonElement background))
+        {
+            builder.Append(",\"background\":");
+            builder.Append(background.GetRawText());
+        }
+
+        builder.Append('}');
+
+        if (!isNanoBanana3)
+        {
+            builder.Append(",\"temperature\":");
+            builder.Append(JsonSerializer.Serialize(context.Request.Temperature));
+        }
 
         if (!string.IsNullOrWhiteSpace(context.Request.ThinkingLevel))
         {
-            builder.Append(",\"reasoning_effort\":");
+            builder.Append(isNanoBanana3 ? ",\"reasoning\":{\"effort\":" : ",\"reasoning_effort\":");
             builder.Append(JsonSerializer.Serialize(context.Request.ThinkingLevel));
+
+            if (isNanoBanana3)
+            {
+                builder.Append('}');
+            }
         }
 
-        builder.Append(",\"service_tier\":\"flex\"");
+        if (!isNanoBanana3)
+        {
+            builder.Append(",\"service_tier\":\"flex\"");
+        }
 
         if (!string.IsNullOrWhiteSpace(providerTag))
         {
@@ -124,6 +154,11 @@ internal sealed class OpenRouterChatCompletionRequestContent : HttpContent
 
         builder.Append('}');
         return Encoding.UTF8.GetBytes(builder.ToString());
+    }
+
+    private static bool IsNanoBanana3(StreamingGenerationProviderContext context)
+    {
+        return string.Equals(context.ProviderModelId, GenerationProviderModelIds.NanoBanana3, StringComparison.Ordinal);
     }
 
     private long CalculateContentLength()

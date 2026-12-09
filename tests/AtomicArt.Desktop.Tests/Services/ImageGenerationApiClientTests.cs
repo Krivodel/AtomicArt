@@ -120,6 +120,30 @@ public sealed class ImageGenerationApiClientTests
     }
 
     [Fact]
+    public async Task CreateGenerationAsync_WithAdditionalParameters_IncludesThemInMultipartMetadata()
+    {
+        CapturingHttpMessageHandler handler = new(
+            """{"status":400,"code":"GENERATION_INVALID_PARAMETERS","retryable":false}""", HttpStatusCode.BadRequest);
+        using HttpClient httpClient = new(handler);
+        ImageGenerationApiClient apiClient = CreateApiClient(httpClient);
+        ImageGenerationRequestDto request = CreateRequest() with
+        {
+            AdditionalParameters = new Dictionary<string, JsonElement>
+            {
+                [GenerationParameterNames.Background] = JsonSerializer.SerializeToElement("transparent"),
+                [GenerationParameterNames.ReferenceDetail] = JsonSerializer.SerializeToElement("original")
+            }
+        };
+
+        Func<Task> act = () => apiClient.CreateGenerationAsync(request, LogicalGenerationId, 1,
+            TestGenerationCredentials.ProviderCredential, CancellationToken.None);
+
+        await act.Should().ThrowAsync<GenerationAttemptException>();
+        handler.RequestBody.Should().Contain("\"background\":\"transparent\"");
+        handler.RequestBody.Should().Contain("\"referenceDetail\":\"original\"");
+    }
+
+    [Fact]
     public async Task CreateGenerationAsync_WithEscapedOpenRouterImage_SavesOriginalImage()
     {
         const int TextLength = 1024;

@@ -76,6 +76,17 @@
         "Label": "Temperature",
         "ValueFormat": "{0:0.0}"
       },
+      "Background": {
+        "Label": "Background",
+        "Transparent": "Transparent",
+        "Opaque": "Opaque"
+      },
+      "ReferenceDetail": {
+        "Label": "Reference detail",
+        "Low": "Low",
+        "High": "High",
+        "Original": "Original"
+      },
       "Quality": {
         "Label": "Quality",
         "Low": "Low",
@@ -135,6 +146,7 @@
         "TextModel": "Text model",
         "None": "None",
         "Minimal": "Minimal",
+        "LowLevel": "Low",
         "Low": "Low",
         "Medium": "Medium",
         "High": "High",

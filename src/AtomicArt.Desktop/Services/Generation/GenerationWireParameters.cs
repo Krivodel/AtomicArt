@@ -27,6 +27,14 @@ internal static class GenerationWireParameters
         AddOptionalString(parameters, GenerationParameterNames.Complexity, request.Complexity);
         AddOptionalString(parameters, GenerationParameterNames.ThinkingLevel, request.ThinkingLevel);
 
+        if (request.AdditionalParameters is not null)
+        {
+            foreach (KeyValuePair<string, JsonElement> parameter in request.AdditionalParameters)
+            {
+                parameters.Add(parameter.Key, parameter.Value.Clone());
+            }
+        }
+
         return parameters;
     }
 

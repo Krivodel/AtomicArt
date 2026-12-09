@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 using FluentAssertions;
 using Xunit;
 
@@ -31,6 +33,10 @@ public sealed class GenerationPanelStateServiceTests
             Temperature = 1.7d,
             Quality = "medium",
             Complexity = "high",
+            AdditionalParameters = new Dictionary<string, JsonElement>
+            {
+                [GenerationParameterNames.Background] = JsonSerializer.SerializeToElement("transparent")
+            },
             ThinkingLevel = "high",
             CodexSkillId = ImageGenCodexSkillDefinition.SkillId,
             Prompt = FirstPrompt
@@ -72,6 +78,8 @@ public sealed class GenerationPanelStateServiceTests
         savedState.Panels[FirstPanelId].Temperature.Should().Be(1.7d);
         savedState.Panels[FirstPanelId].Quality.Should().Be("medium");
         savedState.Panels[FirstPanelId].Complexity.Should().Be("high");
+        savedState.Panels[FirstPanelId].AdditionalParameters?[GenerationParameterNames.Background].GetString()
+            .Should().Be("transparent");
         savedState.Panels[FirstPanelId].ThinkingLevel.Should().Be("high");
         savedState.Panels[FirstPanelId].CodexSkillId.Should().Be(ImageGenCodexSkillDefinition.SkillId);
         savedState.Panels.Should().ContainKey(SecondPanelId)

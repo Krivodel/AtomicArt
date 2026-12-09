@@ -76,6 +76,17 @@
         "Label": "Температура",
         "ValueFormat": "{0:0.0}"
       },
+      "Background": {
+        "Label": "Фон",
+        "Transparent": "Прозрачный",
+        "Opaque": "Непрозрачный"
+      },
+      "ReferenceDetail": {
+        "Label": "Детализация референсов",
+        "Low": "Низкая",
+        "High": "Высокая",
+        "Original": "Исходная"
+      },
       "Quality": {
         "Label": "Качество",
         "Low": "Низкое",
@@ -135,6 +146,7 @@
         "TextModel": "Текстовая модель",
         "None": "Нет",
         "Minimal": "Минимальный",
+        "LowLevel": "Низкое",
         "Low": "Низкий",
         "Medium": "Средний",
         "High": "Высокий",

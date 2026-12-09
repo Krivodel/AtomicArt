@@ -15,6 +15,7 @@ internal static class GenerationPanelStateSanitizer
             Temperature = state.Temperature,
             Quality = state.Quality,
             Complexity = state.Complexity,
+            AdditionalParameters = state.AdditionalParameters,
             ThinkingLevel = state.ThinkingLevel,
             CodexTextModelId = state.CodexTextModelId,
             CodexReasoningEffort = state.CodexReasoningEffort,

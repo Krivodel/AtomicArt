@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 
 using FluentAssertions;
+using Moq;
 using Xunit;
 
 using AtomicArt.Application.Features.Generation.Models;
@@ -12,6 +13,52 @@ namespace AtomicArt.Infrastructure.Tests.Generation.OpenRouter;
 
 public sealed class OpenRouterChatCompletionResponseTransformerTests
 {
+    [Fact]
+    public async Task CompleteAsync_WithLargeImagesAndAsynchronousResponseStream_WritesAllImagesWithoutSynchronousIo()
+    {
+        const int ImageByteCount = 32768;
+        string base64Content = Convert.ToBase64String(new byte[ImageByteCount]);
+        string responseJson = JsonSerializer.Serialize(new
+        {
+            choices = new[]
+            {
+                new
+                {
+                    message = new
+                    {
+                        images = new[]
+                        {
+                            new { image_url = new { url = $"data:image/png;base64,{base64Content}" } },
+                            new { image_url = new { url = "data:image/png;base64,AQIDBA==" } }
+                        }
+                    }
+                }
+            }
+        });
+        using OpenRouterChatCompletionResponseTransformer transformer = new();
+        await transformer.AppendAsync(Encoding.UTF8.GetBytes(responseJson), CancellationToken.None);
+        using MemoryStream output = new();
+        Mock<Stream> destination = new(MockBehavior.Strict);
+        destination.SetupGet(stream => stream.CanWrite).Returns(true);
+        destination.Setup(stream => stream.Write(It.IsAny<byte[]>(), It.IsAny<int>(), It.IsAny<int>()))
+            .Throws(new InvalidOperationException("Synchronous writes are not supported by the HTTP response."));
+        destination.Setup(stream => stream.Flush())
+            .Throws(new InvalidOperationException("Synchronous flushes are not supported by the HTTP response."));
+        destination.Setup(stream => stream.WriteAsync(It.IsAny<ReadOnlyMemory<byte>>(), It.IsAny<CancellationToken>()))
+            .Returns((ReadOnlyMemory<byte> bytes, CancellationToken ct) => output.WriteAsync(bytes, ct));
+        destination.Setup(stream => stream.FlushAsync(It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+
+        string contentType = await transformer.CompleteAsync(destination.Object, CancellationToken.None);
+
+        contentType.Should().Be(GenerationImageContentTypes.Png);
+        using JsonDocument document = JsonDocument.Parse(output.ToArray());
+        JsonElement images = document.RootElement.GetProperty("data");
+        images.GetArrayLength().Should().Be(2);
+        images[0].GetProperty("b64_json").GetString().Should().Be(base64Content);
+        images[1].GetProperty("b64_json").GetString().Should().Be("AQIDBA==");
+    }
+
     [Fact]
     public async Task CompleteAsync_WithMultipleImages_WritesAllImagesInResponseOrder()
     {
@@ -104,6 +151,37 @@ public sealed class OpenRouterChatCompletionResponseTransformerTests
         JsonElement images = document.RootElement.GetProperty("data");
         images.GetArrayLength().Should().Be(1);
         images[0].GetProperty("b64_json").GetString().Should().Be("AQIDBA==");
+    }
+
+    [Fact]
+    public async Task CompleteAsync_WithTruncatedLayerResponse_RejectsPartialBackground()
+    {
+        using OpenRouterChatCompletionResponseTransformer transformer = new();
+        using MemoryStream destination = new();
+        await transformer.AppendAsync(
+            Encoding.UTF8.GetBytes($$$"""{"model":"{{{GenerationProviderModelIds.NanoBanana3}}}","choices":[{"finish_reason":"length","message":{"images":[{"image_url":{"url":"data:image/png;base64,AQIDBA=="}}]}}]}"""),
+            CancellationToken.None);
+
+        Func<Task> act = () => transformer.CompleteAsync(destination, CancellationToken.None);
+
+        await act.Should().ThrowAsync<OpenRouterImageException>();
+        destination.Length.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task CompleteAsync_WithOtherModelAndTruncatedText_PreservesGeneratedImage()
+    {
+        using OpenRouterChatCompletionResponseTransformer transformer = new();
+        using MemoryStream destination = new();
+        await transformer.AppendAsync(
+            """{"model":"google/gemini-3.1-flash-image-preview","choices":[{"finish_reason":"length","message":{"images":[{"image_url":{"url":"data:image/png;base64,AQIDBA=="}}]}}]}"""u8.ToArray(),
+            CancellationToken.None);
+
+        string contentType = await transformer.CompleteAsync(destination, CancellationToken.None);
+
+        contentType.Should().Be(GenerationImageContentTypes.Png);
+        using JsonDocument document = JsonDocument.Parse(destination.ToArray());
+        document.RootElement.GetProperty("data")[0].GetProperty("b64_json").GetString().Should().Be("AQIDBA==");
     }
 
     [Fact]
