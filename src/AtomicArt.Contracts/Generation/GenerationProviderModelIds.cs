@@ -8,6 +8,7 @@ public static class GenerationProviderModelIds
     public const string GptImage26Sunburst = "openai/gpt-image-2.6-sunburst";
     public const string GptImage26Flare = "openai/gpt-image-2.6-flare";
     public const string NanoBanana21 = "google/gemini-nano-banana-2.1";
+    public const string NanoBanana3 = "google/gemini-nano-banana-3";
 
     public static bool IsGptImageModel(string? providerModelId)
     {

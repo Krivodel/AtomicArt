@@ -14,17 +14,22 @@ namespace AtomicArt.Infrastructure.Tests.Generation.OpenRouter;
 public sealed class OpenRouterImageRequestContentTests
 {
     [Theory]
-    [InlineData("1K", "auto")]
-    [InlineData("2K", "1:8")]
-    [InlineData("4K", "8:1")]
-    public async Task ReadAsByteArrayAsync_WithNanoBanana21_PreservesImageOptionsAndReferences(
+    [InlineData("openrouter-nano-banana-2-1", GenerationProviderModelIds.NanoBanana21, "1K", "auto")]
+    [InlineData("openrouter-nano-banana-2-1", GenerationProviderModelIds.NanoBanana21, "2K", "1:8")]
+    [InlineData("openrouter-nano-banana-2-1", GenerationProviderModelIds.NanoBanana21, "4K", "8:1")]
+    [InlineData("openrouter-nano-banana-3", GenerationProviderModelIds.NanoBanana3, "1K", "auto")]
+    [InlineData("openrouter-nano-banana-3", GenerationProviderModelIds.NanoBanana3, "2K", "1:8")]
+    [InlineData("openrouter-nano-banana-3", GenerationProviderModelIds.NanoBanana3, "4K", "8:1")]
+    public async Task ReadAsByteArrayAsync_WithNanoBananaImageModel_PreservesImageOptionsAndReferences(
+        string modelId,
+        string providerModelId,
         string resolution,
         string aspectRatio)
     {
         byte[] attachmentBytes = [1, 2, 3, 4];
         IGenerationAttachmentSource[] attachments = [new TestAttachmentSource(attachmentBytes)];
         StreamingGenerationProviderContext context = OpenRouterGenerationContextTestFactory.Create(
-            ApiModelMetadataTestCatalog.OpenRouterNanoBanana21ModelId,
+            modelId,
             resolution,
             aspectRatio,
             attachments: attachments);
@@ -34,7 +39,7 @@ public sealed class OpenRouterImageRequestContentTests
 
         using JsonDocument document = JsonDocument.Parse(serialized);
         JsonElement root = document.RootElement;
-        root.GetProperty("model").GetString().Should().Be(GenerationProviderModelIds.NanoBanana21);
+        root.GetProperty("model").GetString().Should().Be(providerModelId);
         root.GetProperty("resolution").GetString().Should().Be(resolution);
         root.GetProperty("n").GetInt32().Should().Be(1);
         root.TryGetProperty("output_format", out _).Should().BeFalse();

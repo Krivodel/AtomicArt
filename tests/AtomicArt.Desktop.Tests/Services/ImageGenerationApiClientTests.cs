@@ -73,6 +73,53 @@ public sealed class ImageGenerationApiClientTests
     }
 
     [Fact]
+    public async Task CreateGenerationAsync_WithMultipleImages_SavesOnePngAtlas()
+    {
+        using TemporaryDirectory directory = new(
+            typeof(ImageGenerationApiClientTests),
+            nameof(CreateGenerationAsync_WithMultipleImages_SavesOnePngAtlas));
+        AtomicArtDataPathProvider pathProvider = new(directory.DirectoryPath);
+        GenerationStreamingResultStore resultStore = new(
+            pathProvider,
+            GenerationImageFormatRegistryTestFactory.Create(),
+            new GenerationImageFileNamePolicy(),
+            TestApiConfiguration.CreateTrustedFileStreamFactory());
+        byte[] first = EncodedImageTestData.Create(1, 1, SKColors.Red, SKEncodedImageFormat.Jpeg);
+        byte[] second = EncodedImageTestData.Create(1, 1, SKColors.Blue);
+        string responseJson = JsonSerializer.Serialize(new
+        {
+            data = new[]
+            {
+                new { b64_json = Convert.ToBase64String(first), media_type = GenerationImageContentTypes.Jpeg },
+                new { b64_json = Convert.ToBase64String(second), media_type = GenerationImageContentTypes.Png }
+            }
+        });
+        Mock<HttpMessageHandler> handler = new();
+        handler.Protected()
+            .Setup<Task<HttpResponseMessage>>(
+                "SendAsync", ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>())
+            .ReturnsAsync(CreateSuccessfulStreamingResponse(responseJson));
+        using HttpClient httpClient = new(handler.Object);
+        JsonBase64ProviderResponseImageDecoder decoder = new(TestApiConfiguration.CreateGenerationOptionsWrapper());
+        ImageGenerationApiClient apiClient = CreateApiClient(httpClient, resultStore, decoder);
+
+        GenerationBatchDto batch = await apiClient.CreateGenerationAsync(
+            CreateRequest(attachedImageContent: GenerationImageTestData.ValidPngBytes),
+            LogicalGenerationId, 1, TestGenerationCredentials.ProviderCredential, CancellationToken.None);
+
+        string imagePath = batch.Items.Should().ContainSingle().Which.ImagePath
+            ?? throw new InvalidOperationException("Generated atlas path is missing.");
+        Path.GetExtension(imagePath).Should().Be(".png");
+        Directory.GetFiles(pathProvider.ArtDirectory).Should().Equal(imagePath);
+        using SKBitmap atlas = SKBitmap.Decode(await File.ReadAllBytesAsync(imagePath));
+        using SKBitmap original = SKBitmap.Decode(first);
+        atlas.Width.Should().Be(2);
+        atlas.Height.Should().Be(1);
+        atlas.GetPixel(0, 0).Should().Be(original.GetPixel(0, 0));
+        atlas.GetPixel(1, 0).Should().Be(SKColors.Blue);
+    }
+
+    [Fact]
     public async Task CreateGenerationAsync_WithEscapedOpenRouterImage_SavesOriginalImage()
     {
         const int TextLength = 1024;
@@ -404,11 +451,6 @@ public sealed class ImageGenerationApiClientTests
         int height,
         SKEncodedImageFormat format = SKEncodedImageFormat.Png)
     {
-        using SKBitmap bitmap = new(width, height);
-        using SKCanvas canvas = new(bitmap);
-        canvas.Clear(SKColors.White);
-        using SKImage image = SKImage.FromBitmap(bitmap);
-        using SKData data = image.Encode(format, 100);
-        return data.ToArray();
+        return EncodedImageTestData.Create(width, height, SKColors.White, format);
     }
 }

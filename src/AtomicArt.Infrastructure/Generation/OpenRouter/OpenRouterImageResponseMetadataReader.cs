@@ -40,28 +40,41 @@ internal sealed class OpenRouterImageResponseMetadataReader : IDisposable
             if (root.ValueKind != JsonValueKind.Object
                 || !root.TryGetProperty("data", out JsonElement images)
                 || images.ValueKind != JsonValueKind.Array
-                || images.GetArrayLength() != 1
-                || images[0].ValueKind != JsonValueKind.Object
-                || !images[0].TryGetProperty("b64_json", out JsonElement imageData)
-                || imageData.ValueKind != JsonValueKind.String)
+                || images.GetArrayLength() == 0)
             {
-                throw CreateInvalidResponseException("The OpenRouter image response did not contain one image.");
+                throw CreateInvalidResponseException("The OpenRouter image response did not contain images.");
             }
 
-            if (!images[0].TryGetProperty("media_type", out JsonElement mediaType))
+            string contentType = GenerationImageContentTypes.Png;
+
+            foreach (JsonElement image in images.EnumerateArray())
             {
-                return GenerationImageContentTypes.Png;
+                if (image.ValueKind != JsonValueKind.Object
+                    || !image.TryGetProperty("b64_json", out JsonElement imageData)
+                    || imageData.ValueKind != JsonValueKind.String)
+                {
+                    throw CreateInvalidResponseException("The OpenRouter image response contains invalid image data.");
+                }
+
+                if (!image.TryGetProperty("media_type", out JsonElement mediaType))
+                {
+                    contentType = GenerationImageContentTypes.Png;
+                    continue;
+                }
+
+                string? declaredContentType = mediaType.ValueKind == JsonValueKind.String ? mediaType.GetString() : null;
+
+                if (!GenerationImageFileFormats.All.Any(format =>
+                        string.Equals(format.ContentType, declaredContentType, StringComparison.Ordinal)))
+                {
+                    throw CreateInvalidResponseException("The OpenRouter image response declared an unsupported image type.");
+                }
+
+                contentType = declaredContentType
+                    ?? throw CreateInvalidResponseException("The OpenRouter image type is missing.");
             }
 
-            string? contentType = mediaType.ValueKind == JsonValueKind.String ? mediaType.GetString() : null;
-
-            if (!GenerationImageFileFormats.All.Any(format =>
-                    string.Equals(format.ContentType, contentType, StringComparison.Ordinal)))
-            {
-                throw CreateInvalidResponseException("The OpenRouter image response declared an unsupported image type.");
-            }
-
-            return contentType ?? throw CreateInvalidResponseException("The OpenRouter image type is missing.");
+            return images.GetArrayLength() == 1 ? contentType : GenerationImageContentTypes.Png;
         }
         catch (JsonException exception)
         {

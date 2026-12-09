@@ -91,20 +91,23 @@ public sealed class JsonModelMetadataStartupLoaderTests
         AssertLoadFails(catalogJson.ToJsonString(), "*invalid metadata*complexity*");
     }
 
-    [Fact]
-    public void Load_WithRealMetadata_ConfiguresOpenRouterNanoBanana21()
+    [Theory]
+    [InlineData("openrouter-nano-banana-2-1", "Nano Banana 2.1", GenerationProviderModelIds.NanoBanana21, 65536, 32768, 2520)]
+    [InlineData("openrouter-nano-banana-3", "Nano Banana 3", GenerationProviderModelIds.NanoBanana3, 131072, 65536, 3780)]
+    public void Load_WithRealMetadata_ConfiguresOpenRouterNanoBananaImageModel(
+        string modelId, string displayName, string providerModelId, int contextTokens, int outputTokens, int fourKImageTokens)
     {
         GenerationModelCatalogDto catalog = ApiModelMetadataStartupTestCatalog.LoadCatalog();
 
         GenerationModelMetadataDto metadata = catalog.Models.Single(model =>
-            model.Id == ApiModelMetadataTestCatalog.OpenRouterNanoBanana21ModelId);
+            model.Id == modelId);
 
-        metadata.DisplayName.Should().Be("Nano Banana 2.1");
+        metadata.DisplayName.Should().Be(displayName);
         metadata.Provider.Should().Be(GenerationProviderIds.OpenRouter);
-        metadata.ProviderModelId.Should().Be("google/gemini-nano-banana-2.1");
-        metadata.ContextWindowTokens.Should().Be(65536);
-        metadata.MaxOutputTokens.Should().Be(32768);
-        metadata.MaxPromptLength.Should().Be(65536);
+        metadata.ProviderModelId.Should().Be(providerModelId);
+        metadata.ContextWindowTokens.Should().Be(contextTokens);
+        metadata.MaxOutputTokens.Should().Be(outputTokens);
+        metadata.MaxPromptLength.Should().Be(contextTokens);
         metadata.Resolutions.Should().Equal("1K", "2K", "4K");
         metadata.Attachments.MaxCount.Should().Be(14);
         metadata.AspectRatios.Should().Equal(ApiModelMetadataTestCatalog.LoadNanoBanana2Metadata().AspectRatios);
@@ -118,7 +121,7 @@ public sealed class JsonModelMetadataStartupLoaderTests
         {
             ["1K"] = 1120,
             ["2K"] = 1680,
-            ["4K"] = 2520
+            ["4K"] = fourKImageTokens
         });
     }
 

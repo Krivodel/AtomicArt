@@ -57,6 +57,32 @@ public sealed class OpenRouterStreamingImageGenerationProviderTests
         Encoding.UTF8.GetString(destination.ToArray()).Should().Be(responseJson);
     }
 
+    [Theory]
+    [InlineData("openrouter-nano-banana-2")]
+    [InlineData("openrouter-nano-banana-2-1")]
+    public async Task CreateStreamAsync_WithMultipleImages_ReportsOneAtlasAndPreservesImagesAndPrice(string modelId)
+    {
+        StreamingGenerationProviderContext context = OpenRouterGenerationContextTestFactory.Create(modelId);
+        string responseJson = string.Equals(modelId, "openrouter-nano-banana-2-1", StringComparison.Ordinal)
+            ? """{"data":[{"b64_json":"AQIDBA==","media_type":"image/jpeg"},{"b64_json":"BQYHCA==","media_type":"image/webp"}],"usage":{"cost":0.0123}}"""
+            : """{"choices":[{"message":{"images":[{"image_url":{"url":"data:image/jpeg;base64,AQIDBA=="}},{"image_url":{"url":"data:image/webp;base64,BQYHCA=="}}]}}],"usage":{"cost":0.0123}}""";
+        using ProviderTestContext testContext = new(responseJson);
+
+        await using IProviderGenerationStream stream = await testContext.Provider.CreateStreamAsync(context, CancellationToken.None);
+        using MemoryStream destination = new();
+        await stream.CopyToAsync(destination, MaximumBytes, CancellationToken.None);
+
+        stream.Summary?.ResultCount.Should().Be(1);
+        stream.Summary?.ContentTypes.Should().Equal(GenerationImageContentTypes.Png);
+        stream.Summary?.Price.Should().BeEquivalentTo(new GenerationPriceDto(
+            0.0123m, "USD", GenerationPriceSources.ActualProviderUsage));
+        using JsonDocument document = JsonDocument.Parse(destination.ToArray());
+        JsonElement images = document.RootElement.GetProperty("data");
+        images.GetArrayLength().Should().Be(2);
+        images[0].GetProperty("b64_json").GetString().Should().Be("AQIDBA==");
+        images[1].GetProperty("b64_json").GetString().Should().Be("BQYHCA==");
+    }
+
     [Fact]
     public async Task CreateStreamAsync_WithNanoBanana21FourK_UsesImageApiAndPreservesResponse()
     {
@@ -82,6 +108,7 @@ public sealed class OpenRouterStreamingImageGenerationProviderTests
 
     [Theory]
     [InlineData("openrouter-nano-banana-2", "/api/v1/chat/completions")]
+    [InlineData("openrouter-nano-banana-3", "/api/v1/images")]
     [InlineData("openrouter-nano-banana-2-lite", "/api/v1/chat/completions")]
     [InlineData("openrouter-nano-banana-pro", "/api/v1/chat/completions")]
     [InlineData("openrouter-gpt-image-2", "/api/v1/images")]

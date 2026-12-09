@@ -64,6 +64,7 @@ public sealed class JsonBase64ProviderResponseImageDecoder
         using DecoderState state = new(
             _outputBufferSize,
             _maximumImageBytes);
+        await using ProviderResponseImageBuffer images = new();
         byte[] inputBuffer = ArrayPool<byte>.Shared.Rent(_inputBufferSize);
 
         try
@@ -83,21 +84,32 @@ public sealed class JsonBase64ProviderResponseImageDecoder
                 {
                     state.Process(inputBuffer[index]);
 
-                    if (state.ShouldFlush)
+                    if (state.ShouldFlush || state.ImageCount > images.Count)
                     {
-                        await state.FlushAsync(imageDestination, ct)
+                        await state.FlushAsync(images, ct)
                             .ConfigureAwait(false);
+                    }
+
+                    if (state.ImageCount > images.Count)
+                    {
+                        images.CompleteImage();
                     }
                 }
             }
 
             bool hasImage = state.Complete();
-            await state.FlushAsync(imageDestination, ct).ConfigureAwait(false);
+            await state.FlushAsync(images, ct).ConfigureAwait(false);
+            await images.CopyToAsync(imageDestination, _maximumImageBytes, ct).ConfigureAwait(false);
             await imageDestination.FlushAsync(ct).ConfigureAwait(false);
 
             if (hasImage)
             {
                 result.SetHasImage();
+
+                if (images.Count > 1)
+                {
+                    result.SetContentType(GenerationImageContentTypes.Png);
+                }
             }
         }
         finally
@@ -108,6 +120,7 @@ public sealed class JsonBase64ProviderResponseImageDecoder
 
     private sealed class DecoderState : IDisposable
     {
+        public int ImageCount => _imageCount;
         public bool ShouldFlush =>
             _outputCount >= _outputBufferSize - MaximumDecodedQuartetBytes;
 
@@ -181,7 +194,7 @@ public sealed class JsonBase64ProviderResponseImageDecoder
         }
 
         public async Task FlushAsync(
-            Stream destination,
+            ProviderResponseImageBuffer destination,
             CancellationToken ct)
         {
             if (_outputCount == 0)
@@ -190,7 +203,7 @@ public sealed class JsonBase64ProviderResponseImageDecoder
             }
 
             await destination
-                .WriteAsync(_outputBuffer.AsMemory(0, _outputCount), ct)
+                .AppendAsync(_outputBuffer.AsMemory(0, _outputCount), ct)
                 .ConfigureAwait(false);
             _outputCount = 0;
         }
@@ -198,14 +211,13 @@ public sealed class JsonBase64ProviderResponseImageDecoder
         public bool Complete()
         {
             if (_state != AnalyzerState.NormalOutsideString
-                || _base64Count != 0
-                || _imageCount > 1)
+                || _base64Count != 0)
             {
                 throw new InvalidDataException(
                     "Provider response ended with malformed image data.");
             }
 
-            return _imageCount == 1;
+            return _imageCount > 0;
         }
 
         public void Dispose()
@@ -288,12 +300,6 @@ public sealed class JsonBase64ProviderResponseImageDecoder
                 _expectsDataUrl = _candidateProperty is ImageDataProperty.Content
                     or ImageDataProperty.ImageUrl
                     or ImageDataProperty.Url;
-
-                if (!_expectsDataUrl && _imageCount != 0)
-                {
-                    throw new InvalidDataException(
-                        "Provider response contains more than one image.");
-                }
 
                 _hasDataUrlPrefix = false;
                 _hasBase64Padding = false;
@@ -440,12 +446,6 @@ public sealed class JsonBase64ProviderResponseImageDecoder
             string prefix = Encoding.ASCII.GetString(_dataUrlPrefix, 0, _dataUrlPrefixLength);
 
             if (!prefix.EndsWith(";base64,", StringComparison.OrdinalIgnoreCase))
-            {
-                _state = AnalyzerState.NormalInsideString;
-                return;
-            }
-
-            if (_imageCount != 0)
             {
                 _state = AnalyzerState.NormalInsideString;
                 return;

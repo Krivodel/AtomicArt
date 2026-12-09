@@ -73,6 +73,17 @@ public sealed class OpenRouterImageResponseMetadataReaderTests
     }
 
     [Fact]
+    public void ReadContentType_WithMultipleImageFormats_ReturnsPngForAtlas()
+    {
+        using OpenRouterImageResponseMetadataReader reader = new(MaximumMetadataBytes, MaximumStructureDepth);
+        reader.Append("{\"data\":[{\"b64_json\":\"AA==\",\"media_type\":\"image/jpeg\"},{\"b64_json\":\"AQ==\",\"media_type\":\"image/webp\"}]}"u8);
+
+        string contentType = reader.ReadContentType();
+
+        contentType.Should().Be(GenerationImageContentTypes.Png);
+    }
+
+    [Fact]
     public void Append_WithOversizedMetadata_ThrowsProviderInvalidResponse()
     {
         using OpenRouterImageResponseMetadataReader reader = new(MaximumMetadataBytes, MaximumStructureDepth);

@@ -630,22 +630,24 @@ public sealed class UniversalNanoBananaPanelViewModelTests
         request.Request.Temperature.Should().Be(1.7d);
     }
 
-    [Fact]
-    public async Task GenerateCommand_WithNanoBanana21FourK_OmitsUnsupportedOptions()
+    [Theory]
+    [InlineData("openrouter-nano-banana-2-1")]
+    [InlineData("openrouter-nano-banana-3")]
+    public async Task GenerateCommand_WithNanoBananaImageModelFourK_OmitsUnsupportedOptions(string modelId)
     {
         CapturingGenerationRunDispatcher dispatcher = new();
         using UniversalNanoBananaPanelViewModel viewModel = CreateViewModel(dispatcher: dispatcher);
         viewModel.Prompt = "Prompt";
         viewModel.Temperature = 1.7d;
         viewModel.SelectedThinkingLevel = viewModel.ThinkingLevels.Single(level => level.Value == "high");
-        viewModel.SelectedModel = GetModel(viewModel, ApiModelMetadataTestCatalog.OpenRouterNanoBanana21ModelId);
+        viewModel.SelectedModel = GetModel(viewModel, modelId);
         viewModel.SelectedResolution = "4K";
 
         await viewModel.GenerateCommand.ExecuteAsync(null);
 
         GenerationRunRequest request = dispatcher.CapturedRequest
             ?? throw new InvalidOperationException("Generation run request should be captured.");
-        request.Request.ModelId.Should().Be(ApiModelMetadataTestCatalog.OpenRouterNanoBanana21ModelId);
+        request.Request.ModelId.Should().Be(modelId);
         request.Request.Resolution.Should().Be("4K");
         request.Request.IncludeTemperature.Should().BeFalse();
         request.Request.ThinkingLevel.Should().BeNull();

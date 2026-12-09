@@ -333,6 +333,30 @@
     {
       "profiles": [
         "openrouter-image-family",
+        "extended-aspect-ratios",
+        "text-token-estimation"
+      ],
+      "id": "openrouter-nano-banana-3",
+      "displayName": "Nano Banana 3",
+      "providerModelId": "google/gemini-nano-banana-3",
+      "contextWindowTokens": 131072,
+      "maxOutputTokens": 65536,
+      "maxPromptLength": 131072,
+      "resolutions": ["1K", "2K", "4K"],
+      "supportsTemperature": false,
+      "pricing": {
+        "currencyCode": "USD",
+        "inputTokenUsdPerMillion": 1.50,
+        "cachedInputTokenPriceMultiplier": 1.0,
+        "textOutputTokenUsdPerMillion": 7.50,
+        "imageOutputTokenUsdPerMillion": 30.00,
+        "inputImageTokens": 1120,
+        "outputImageTokensByResolution": { "1K": 1120, "2K": 1680, "4K": 3780 }
+      }
+    },
+    {
+      "profiles": [
+        "openrouter-image-family",
         "standard-aspect-ratios",
         "standard-thinking",
         "text-token-estimation"

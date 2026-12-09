@@ -247,7 +247,7 @@ public sealed class ImageGenerationApiClient
                 "Generation attempt returned an unexpected result count.");
         }
 
-        string contentType = metadata.ContentTypes[0];
+        string contentType = decodeResult.ContentType ?? metadata.ContentTypes[0];
         await temporaryResult
             .CommitAsync(
                 metadata.BatchId,

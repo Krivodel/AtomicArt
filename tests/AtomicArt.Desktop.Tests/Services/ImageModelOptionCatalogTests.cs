@@ -37,12 +37,14 @@ public sealed class ImageModelOptionCatalogTests
         catalog.GetModels().Should().BeEmpty();
     }
 
-    [Fact]
-    public void Initialize_WithRealMetadata_MakesNanoBanana21SelectableAndVisibilityConfigurable()
+    [Theory]
+    [InlineData("openrouter-nano-banana-2-1")]
+    [InlineData("openrouter-nano-banana-3")]
+    public void Initialize_WithRealMetadata_MakesNanoBananaImageModelSelectableAndVisibilityConfigurable(string modelId)
     {
         ImageModelOptionCatalog catalog = new();
         GenerationModelCatalogDto dto = ApiModelMetadataTestCatalog.LoadCatalog();
-        GenerationModelMetadataDto metadata = ApiModelMetadataTestCatalog.LoadOpenRouterNanoBanana21Metadata();
+        GenerationModelMetadataDto metadata = dto.Models.Single(model => model.Id == modelId);
         GenerationModelVisibilityService visibilityService = new();
 
         catalog.Initialize(dto);

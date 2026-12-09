@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 
 using AtomicArt.Application.Features.Generation.Models;
@@ -8,8 +7,6 @@ namespace AtomicArt.Infrastructure.Generation.OpenRouter;
 
 internal sealed class OpenRouterChatCompletionResponseTransformer : IDisposable
 {
-    private static readonly byte[] OutputPrefix = "{\"data\":[{\"b64_json\":\""u8.ToArray();
-
     private readonly MemoryStream _response = new();
 
     public Task AppendAsync(ReadOnlyMemory<byte> responseBytes, CancellationToken ct)
@@ -24,31 +21,60 @@ internal sealed class OpenRouterChatCompletionResponseTransformer : IDisposable
         using JsonDocument document = JsonDocument.Parse(
             _response.GetBuffer().AsMemory(0, checked((int)_response.Length)));
 
-        if (!TryFindLastImageDataUrl(document.RootElement, out string? imageDataUrl)
-            || imageDataUrl is null
-            || !TryParseImageDataUrl(
-                imageDataUrl,
-                out string? contentType,
-                out string? base64Content)
-            || contentType is null
-            || base64Content is null)
+        List<(string ContentType, string Base64Content)> images = [];
+
+        if (document.RootElement.ValueKind == JsonValueKind.Object
+            && document.RootElement.TryGetProperty("choices", out JsonElement choices)
+            && choices.ValueKind == JsonValueKind.Array)
+        {
+            foreach (JsonElement choice in choices.EnumerateArray())
+            {
+                if (choice.ValueKind != JsonValueKind.Object
+                    || !choice.TryGetProperty("message", out JsonElement message)
+                    || message.ValueKind != JsonValueKind.Object)
+                {
+                    continue;
+                }
+
+                if (message.TryGetProperty("images", out JsonElement messageImages)
+                    && messageImages.ValueKind == JsonValueKind.Array
+                    && messageImages.GetArrayLength() > 0)
+                {
+                    FindImages(messageImages, images, ct);
+                }
+                else if (message.TryGetProperty("content", out JsonElement content))
+                {
+                    FindImages(content, images, ct);
+                }
+            }
+        }
+
+        if (images.Count == 0)
         {
             throw new OpenRouterImageException(
                 ImageGenerationProviderFailureKind.InvalidResponse,
                 "The OpenRouter chat response did not contain an image data URL.");
         }
 
-        await destination.WriteAsync(OutputPrefix, ct).ConfigureAwait(false);
-        await destination.WriteAsync(Encoding.UTF8.GetBytes(base64Content), ct)
-            .ConfigureAwait(false);
+        using Utf8JsonWriter writer = new(destination);
+        writer.WriteStartObject();
+        writer.WriteStartArray("data");
 
-        string suffix = "\",\"media_type\":"
-            + JsonSerializer.Serialize(contentType)
-            + "}]}";
-        await destination.WriteAsync(Encoding.UTF8.GetBytes(suffix), ct)
-            .ConfigureAwait(false);
+        foreach ((string contentType, string base64Content) in images)
+        {
+            ct.ThrowIfCancellationRequested();
+            writer.WriteStartObject();
+            writer.WriteString("b64_json", base64Content);
+            writer.WriteString("media_type", contentType);
+            writer.WriteEndObject();
+            await writer.FlushAsync(ct).ConfigureAwait(false);
+        }
 
-        return contentType;
+        writer.WriteEndArray();
+        writer.WriteEndObject();
+        await writer.FlushAsync(ct).ConfigureAwait(false);
+
+        return images.Count == 1 ? images[0].ContentType : GenerationImageContentTypes.Png;
     }
 
     public void Dispose()
@@ -56,55 +82,53 @@ internal sealed class OpenRouterChatCompletionResponseTransformer : IDisposable
         _response.Dispose();
     }
 
-    private static bool TryFindLastImageDataUrl(
+    private static void FindImages(
         JsonElement element,
-        out string? imageDataUrl)
+        List<(string ContentType, string Base64Content)> images,
+        CancellationToken ct)
     {
-        imageDataUrl = null;
-        bool found = false;
+        ct.ThrowIfCancellationRequested();
 
         if (element.ValueKind == JsonValueKind.Object)
         {
-            foreach (JsonProperty property in element.EnumerateObject())
+            if (element.TryGetProperty("thought", out JsonElement thought)
+                && thought.ValueKind == JsonValueKind.True)
             {
-                if (TryFindLastImageDataUrl(property.Value, out string? nestedImageDataUrl))
-                {
-                    imageDataUrl = nestedImageDataUrl;
-                    found = true;
-                }
+                return;
             }
 
-            return found;
+            foreach (JsonProperty property in element.EnumerateObject())
+            {
+                FindImages(property.Value, images, ct);
+            }
+
+            return;
         }
 
         if (element.ValueKind == JsonValueKind.Array)
         {
             foreach (JsonElement item in element.EnumerateArray())
             {
-                if (TryFindLastImageDataUrl(item, out string? nestedImageDataUrl))
-                {
-                    imageDataUrl = nestedImageDataUrl;
-                    found = true;
-                }
+                FindImages(item, images, ct);
             }
 
-            return found;
+            return;
         }
 
         if (element.ValueKind != JsonValueKind.String)
         {
-            return false;
+            return;
         }
 
         string? value = element.GetString();
 
-        if (value is null || !TryParseImageDataUrl(value, out _, out _))
+        if (value is not null
+            && TryParseImageDataUrl(value, out string? contentType, out string? base64Content)
+            && contentType is not null
+            && base64Content is not null)
         {
-            return false;
+            images.Add((contentType, base64Content));
         }
-
-        imageDataUrl = value;
-        return true;
     }
 
     private static bool TryParseImageDataUrl(
