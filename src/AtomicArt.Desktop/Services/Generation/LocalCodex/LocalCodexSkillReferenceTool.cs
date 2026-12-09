@@ -15,7 +15,7 @@ public sealed class LocalCodexSkillReferenceTool
     internal static string Instructions =>
         $"You may use {Name} to read the selected skill's Markdown reference documents as needed. "
         + $"Pass paths relative to the skill directory, such as {ReferencesDirectoryName}/prompting.md. "
-        + "This reference-reading tool is allowed; do not run commands or modify files.";
+        + "This reference-reading tool is allowed.";
 
     private const string ReferencesDirectoryName = "references";
     private const string UnavailableMessage = "The skill reference document could not be read.";

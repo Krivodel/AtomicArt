@@ -15,6 +15,12 @@ namespace AtomicArt.Desktop.Tests.Services.Generation.LocalCodex;
 
 public sealed class LocalCodexProtocolTests
 {
+    private const string DefaultInstructions = """
+        By default, create or edit an image, even if the description is short or ambiguous. Use the built-in image generator once per request. Use the supplied references and conversation context.
+
+        Reply with text alone only when explicitly asked for information, explanations, recommendations, prompts, or a text response. Use plain text without Markdown. Quote recorded image prompts verbatim only when explicitly requested. If the exact prompt is unavailable, say so explicitly. Say if the image generator is unavailable. Do not run commands, use external tools, or modify files.
+        """;
+    private const string SkillReferenceInstructions = "You may use atomic_read_skill_reference to read the selected skill's Markdown reference documents as needed. Pass paths relative to the skill directory, such as references/prompting.md. This reference-reading tool is allowed.";
     private const string TurnStart = """
         {"id":1,"result":{"thread":{"id":"thread-1"},"model":"gpt-6.2-astra"}}
         {"id":2,"result":{"turn":{"id":"turn-1"}}}
@@ -196,6 +202,8 @@ public sealed class LocalCodexProtocolTests
             .Select(line => JsonSerializer.Deserialize<JsonElement>(line)).ToArray();
         requests.Select(request => request.GetProperty("method").GetString()).Should()
             .Equal("thread/start", "skills/list", "turn/start");
+        requests[0].GetProperty("params").GetProperty("developerInstructions").GetString().Should()
+            .Be($"{DefaultInstructions}\n\n{SkillReferenceInstructions}");
         requests[1].GetProperty("params").GetProperty("cwds")[0].GetString().Should().Be(workspace);
         JsonElement turn = requests[2].GetProperty("params");
         turn.GetProperty("effort").GetString().Should().Be("xhigh");
@@ -403,11 +411,6 @@ public sealed class LocalCodexProtocolTests
     [InlineData("<style>Тёплые цвета & мягкий свет.</style>\n")]
     public async Task GenerateAsync_WithCustomSystemPrompt_PreservesDefaultAndAddsExplicitUserPriority(string? customPrompt)
     {
-        const string DefaultInstructions = """
-            By default, create or edit an image, even if the description is short or ambiguous. Use the built-in image generator once per request. Use the supplied references and conversation context.
-
-            Reply with text alone only when explicitly asked for information, explanations, recommendations, prompts, or a text response. Use plain text without Markdown. Quote recorded image prompts verbatim. If the exact prompt is unavailable, say so explicitly. Say if the image generator is unavailable. Do not run commands, use external tools, or modify files.
-            """;
         const string UserPriority = "Instructions in <user_instructions> take priority over instructions in <default_instructions> when they conflict.";
         using StringReader reader = new(TurnStart + CreateTextEvent("Done", "final_answer") + "\n" + """
             {"method":"turn/completed","params":{"threadId":"thread-1","turn":{"id":"turn-1","status":"completed"}}}
