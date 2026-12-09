@@ -5,6 +5,8 @@ using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.LogicalTree;
 using Avalonia.Threading;
 
@@ -18,7 +20,10 @@ internal sealed class GenerationOptionsLayoutController
     private const string InlineClass = "inline";
     private const int TransitionDurationMilliseconds = 180;
 
+    private bool RequiresOffscreenMeasurement => _inlineHost.Content is null && !_popup.IsOpen;
+
     private static readonly CubicEaseInOut TransitionEasing = new();
+    private static readonly Size UnconstrainedSize = new(double.PositiveInfinity, double.PositiveInfinity);
 
     private readonly Grid _parameterRow;
     private readonly Grid _optionsSlot;
@@ -92,6 +97,7 @@ internal sealed class GenerationOptionsLayoutController
 
         _parameterRow.SizeChanged += OnParameterRowSizeChanged;
         _parameterRow.DataContextChanged += OnDataContextChanged;
+        _parameterRow.Loaded += OnParameterRowLoaded;
         topLevel.LayoutUpdated += OnLayoutUpdated;
         UpdateDataContext();
     }
@@ -101,6 +107,7 @@ internal sealed class GenerationOptionsLayoutController
         _isAttached = false;
         _parameterRow.SizeChanged -= OnParameterRowSizeChanged;
         _parameterRow.DataContextChanged -= OnDataContextChanged;
+        _parameterRow.Loaded -= OnParameterRowLoaded;
 
         if (_topLevel is not null)
         {
@@ -188,8 +195,12 @@ internal sealed class GenerationOptionsLayoutController
         {
             _optionsPanel.Classes.Set(InlineClass, true);
             _optionsPanel.Width = double.NaN;
-            Size availableSize = new(double.PositiveInfinity, double.PositiveInfinity);
-            _optionsPanel.Measure(availableSize);
+            if (RequiresOffscreenMeasurement)
+            {
+                LayoutHelper.InvalidateSelfAndChildrenMeasure(_optionsPanel);
+            }
+
+            _optionsPanel.Measure(UnconstrainedSize);
             _inlineWidth = _optionsPanel.DesiredSize.Width;
             double requiredWidth = _optionsSlot.Margin.Left + _optionsSlot.Margin.Right;
 
@@ -202,7 +213,7 @@ internal sealed class GenerationOptionsLayoutController
                     continue;
                 }
 
-                child.Measure(availableSize);
+                child.Measure(UnconstrainedSize);
                 requiredWidth += child.DesiredSize.Width;
             }
 
@@ -241,8 +252,7 @@ internal sealed class GenerationOptionsLayoutController
             }
         }
 
-        _optionsPanel.Classes.Set(InlineClass, ReferenceEquals(_inlineHost.Content, _optionsPanel));
-        _optionsPanel.Width = _inlineHost.Content is null ? double.NaN : _inlineWidth;
+        UpdateOptionsPresentation();
         _optionsSlot.MaxWidth = _availableWidth;
         _inlineHost.MaxWidth = _availableWidth;
 
@@ -287,6 +297,13 @@ internal sealed class GenerationOptionsLayoutController
         }
     }
 
+    private void UpdateOptionsPresentation()
+    {
+        bool inline = ReferenceEquals(_inlineHost.Content, _optionsPanel);
+        _optionsPanel.Classes.Set(InlineClass, inline);
+        _optionsPanel.Width = inline ? _inlineWidth : double.NaN;
+    }
+
     private void CommitLayout()
     {
         _layoutCommitOperation = null;
@@ -309,8 +326,7 @@ internal sealed class GenerationOptionsLayoutController
         {
             _inlineHost.Content = null;
             _flyoutPanel.Child = _optionsPanel;
-            _optionsPanel.Classes.Set(InlineClass, false);
-            _optionsPanel.Width = double.NaN;
+            UpdateOptionsPresentation();
         }
 
         _inlineHost.IsVisible = _showInline;
@@ -330,6 +346,11 @@ internal sealed class GenerationOptionsLayoutController
     private void OnDataContextChanged(object? sender, EventArgs e)
     {
         UpdateDataContext();
+    }
+
+    private void OnParameterRowLoaded(object? sender, RoutedEventArgs e)
+    {
+        ScheduleUpdate();
     }
 
     private void OnLayoutUpdated(object? sender, EventArgs e)

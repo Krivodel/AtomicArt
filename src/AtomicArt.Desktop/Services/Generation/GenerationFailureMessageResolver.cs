@@ -56,6 +56,8 @@ internal static class GenerationFailureMessageResolver
                 SettingsLocalizationKeys.LocalCodex.SignInRequired,
             [GenerationClientFailureCodes.CodexNoImage] =
                 SettingsLocalizationKeys.LocalCodex.NoImage,
+            [GenerationClientFailureCodes.CodexSkillUnavailable] =
+                GenerationUiLocalizationKeys.Skill.Unavailable,
             [GenerationClientFailureCodes.Unknown] =
                 GenerationUiLocalizationKeys.Errors.Failed
         };

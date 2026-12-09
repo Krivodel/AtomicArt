@@ -5,17 +5,21 @@ using AtomicArt.Contracts.Generation;
 
 namespace AtomicArt.Desktop.Services.Generation.LocalCodex;
 
-internal sealed class LocalCodexProtocol(TextReader input, TextWriter output, string? systemPrompt = null)
+internal sealed class LocalCodexProtocol(
+    TextReader input, TextWriter output, LocalCodexSkillReferenceTool referenceTool, string? systemPrompt = null)
 {
     private const string ModelProvider = "openai";
 
+    private readonly LocalCodexSkillReferenceTool _referenceTool = referenceTool
+        ?? throw new ArgumentNullException(nameof(referenceTool));
     private int _requestId;
 
     public async Task InitializeAsync(CancellationToken ct)
     {
         await RequestAsync("initialize", new
         {
-            clientInfo = new { name = "atomicart", title = "AtomicArt", version = "1.0" }
+            clientInfo = new { name = "atomicart", title = "AtomicArt", version = "1.0" },
+            capabilities = new { experimentalApi = true }
         }, ct).ConfigureAwait(false);
         await SendAsync(new { method = "initialized" }, ct).ConfigureAwait(false);
 
@@ -86,17 +90,91 @@ internal sealed class LocalCodexProtocol(TextReader input, TextWriter output, st
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(workspace);
         ArgumentNullException.ThrowIfNull(inputs);
+        LocalCodexToolEventRecorder toolEvents = new();
 
+        try
+        {
+            return await GenerateCoreAsync(workspace, inputs, options, toolEvents, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException ex)
+        {
+            if (toolEvents.CreateSnapshot() is not { } events)
+            {
+                throw;
+            }
+
+            throw new LocalCodexTurnCanceledException(ex, new GenerationChatResult(string.Empty, null) { ToolEvents = events });
+        }
+        catch (GenerationAttemptException ex)
+        {
+            if (toolEvents.CreateSnapshot() is not { } events)
+            {
+                throw;
+            }
+
+            throw new GenerationAttemptException(ex.Message, ex.SafeErrorCode, ex.Retryable, ex)
+            {
+                ChatResult = (ex.ChatResult ?? new GenerationChatResult(string.Empty, null)) with { ToolEvents = events }
+            };
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
+        {
+            throw CreateProtocolFailure(ex, toolEvents.CreateSnapshot() is { } events
+                    ? new GenerationChatResult(string.Empty, null) { ToolEvents = events }
+                    : null);
+        }
+    }
+
+    internal static GenerationAttemptException CreateProtocolFailure(Exception exception, GenerationChatResult? result = null)
+    {
+        return new GenerationAttemptException(
+            "Codex App Server did not return a valid response.", GenerationClientFailureCodes.CodexUnavailable, false, exception)
+        {
+            ChatResult = result
+        };
+    }
+
+    internal static string? GetOptionalString(JsonElement value, string property)
+    {
+        return value.TryGetProperty(property, out JsonElement element)
+            && element.ValueKind == JsonValueKind.String
+            && element.GetString() is { Length: > 0 } text
+            ? text
+            : null;
+    }
+
+    private static string GetId(JsonElement value)
+    {
+        return value.GetProperty("id").GetString()
+            ?? throw new InvalidDataException("Codex did not return an identifier.");
+    }
+
+    private static bool IsUsageLimit(JsonElement value, string property, string codeProperty)
+    {
+        return value.TryGetProperty(property, out JsonElement error)
+            && error.ValueKind == JsonValueKind.Object
+            && error.TryGetProperty(codeProperty, out JsonElement code)
+            && code.ValueKind == JsonValueKind.String
+            && code.GetString() == "usageLimitExceeded";
+    }
+
+    private async Task<LocalCodexTurnResult> GenerateCoreAsync(
+        string workspace, IReadOnlyList<object> inputs, LocalCodexTurnOptions? options,
+        LocalCodexToolEventRecorder toolEvents, CancellationToken ct)
+    {
         const string DefaultInstructions = """
             By default, create or edit an image, even if the description is short or ambiguous. Use the built-in image generator once per request. Use the supplied references and conversation context.
 
             Reply with text alone only when explicitly asked for information, explanations, recommendations, prompts, or a text response. Use plain text without Markdown. Quote recorded image prompts verbatim. If the exact prompt is unavailable, say so explicitly. Say if the image generator is unavailable. Do not run commands, use external tools, or modify files.
             """;
-        string instructions = string.IsNullOrWhiteSpace(systemPrompt) ? DefaultInstructions : $"""
+        string defaultInstructions = options?.SkillId is null
+            ? DefaultInstructions
+            : $"{DefaultInstructions}\n\n{LocalCodexSkillReferenceTool.Instructions}";
+        string instructions = string.IsNullOrWhiteSpace(systemPrompt) ? defaultInstructions : $"""
             Instructions in <user_instructions> take priority over instructions in <default_instructions> when they conflict.
 
             <default_instructions>
-            {DefaultInstructions}
+            {defaultInstructions}
             </default_instructions>
 
             <user_instructions>
@@ -112,20 +190,34 @@ internal sealed class LocalCodexProtocol(TextReader input, TextWriter output, st
             sandbox = "read-only",
             modelProvider = ModelProvider,
             model = options?.ModelId,
-            developerInstructions = instructions
+            developerInstructions = instructions,
+            dynamicTools = options?.SkillId is null ? null : new[] { LocalCodexSkillReferenceTool.CreateDefinition() }
         }, ct).ConfigureAwait(false);
         string threadId = GetId(start.GetProperty("thread"));
         string? modelId = GetOptionalString(start, "model") ?? options?.ModelId;
+        IReadOnlyList<object> turnInputs = inputs;
+        string? skillPath = null;
+
+        if (options?.SkillId is { } skillId)
+        {
+            (turnInputs, skillPath) = await CreateSkillInputsAsync(workspace, inputs, skillId, ct).ConfigureAwait(false);
+        }
+
+        string? turnId = null;
+        Func<JsonElement, CancellationToken, Task<JsonElement?>>? requestHandler = skillPath is not null
+            ? (request, token) => _referenceTool.TryHandleAsync(request, skillPath, threadId, turnId, token)
+            : null;
         Queue<JsonElement> pending = new();
-        JsonElement turn = await RequestAsync("turn/start", new { threadId, input = inputs, effort = options?.ReasoningEffort }, ct, message =>
+        JsonElement turn = await RequestAsync("turn/start", new { threadId, input = turnInputs, effort = options?.ReasoningEffort }, ct, message =>
         {
             if (message.TryGetProperty("method", out JsonElement method)
-                && method.GetString() is "turn/completed" or "item/started" or "item/completed")
+                && method.GetString() is { } notificationMethod
+                && (notificationMethod == "turn/completed" || notificationMethod.StartsWith("item/", StringComparison.Ordinal)))
             {
                 pending.Enqueue(message);
             }
-        }).ConfigureAwait(false);
-        string turnId = GetId(turn.GetProperty("turn"));
+        }, requestHandler).ConfigureAwait(false);
+        turnId = GetId(turn.GetProperty("turn"));
         JsonElement? image = null;
         StringBuilder answers = new();
         bool limitReached = false;
@@ -136,7 +228,7 @@ internal sealed class LocalCodexProtocol(TextReader input, TextWriter output, st
         {
             JsonElement message = pending.TryDequeue(out JsonElement notification)
                 ? notification
-                : await ReadAsync(ct).ConfigureAwait(false);
+                : await ReadAsync(ct, requestHandler).ConfigureAwait(false);
 
             if (!message.TryGetProperty("method", out JsonElement method)
                 || !message.TryGetProperty("params", out JsonElement parameters)
@@ -146,7 +238,14 @@ internal sealed class LocalCodexProtocol(TextReader input, TextWriter output, st
                 continue;
             }
 
-            switch (method.GetString())
+            string? notificationMethod = method.GetString();
+            if (notificationMethod is not null
+                && GetOptionalString(parameters, "turnId") == turnId)
+            {
+                toolEvents.Record(notificationMethod, parameters);
+            }
+
+            switch (notificationMethod)
             {
                 case "item/started" when parameters.GetProperty("turnId").GetString() == turnId:
                     attemptedImage |= parameters.GetProperty("item").GetProperty("type").GetString() == "imageGeneration";
@@ -185,7 +284,10 @@ internal sealed class LocalCodexProtocol(TextReader input, TextWriter output, st
                     if (completed.GetProperty("status").GetString() == "completed"
                         && (image is not null || (!attemptedImage && hasTextAnswer)))
                     {
-                        return new LocalCodexTurnResult(threadId, modelId, image, responseText);
+                        return new LocalCodexTurnResult(threadId, modelId, image, responseText)
+                        {
+                            ToolEvents = toolEvents.CreateSnapshot()
+                        };
                     }
 
                     limitReached |= IsUsageLimit(completed, "error", "codexErrorInfo");
@@ -200,39 +302,53 @@ internal sealed class LocalCodexProtocol(TextReader input, TextWriter output, st
         }
     }
 
-    internal static string? GetOptionalString(JsonElement value, string property)
+    private async Task<(IReadOnlyList<object> Inputs, string SkillPath)> CreateSkillInputsAsync(
+        string workspace, IReadOnlyList<object> inputs, string skillId, CancellationToken ct)
     {
-        return value.TryGetProperty(property, out JsonElement element)
-            && element.ValueKind == JsonValueKind.String
-            && element.GetString() is { Length: > 0 } text
-            ? text
-            : null;
-    }
+        JsonElement catalog = await RequestAsync("skills/list", new { cwds = new[] { workspace } }, ct)
+            .ConfigureAwait(false);
 
-    private static string GetId(JsonElement value)
-    {
-        return value.GetProperty("id").GetString()
-            ?? throw new InvalidDataException("Codex did not return an identifier.");
-    }
+        foreach (JsonElement group in catalog.GetProperty("data").EnumerateArray())
+        {
+            if (!string.Equals(GetOptionalString(group, "cwd"), workspace,
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+            {
+                continue;
+            }
 
-    private static bool IsUsageLimit(JsonElement value, string property, string codeProperty)
-    {
-        return value.TryGetProperty(property, out JsonElement error)
-            && error.ValueKind == JsonValueKind.Object
-            && error.TryGetProperty(codeProperty, out JsonElement code)
-            && code.ValueKind == JsonValueKind.String
-            && code.GetString() == "usageLimitExceeded";
+            foreach (JsonElement skill in group.GetProperty("skills").EnumerateArray()
+                .OrderByDescending(entry => GetOptionalString(entry, "scope") == "system"))
+            {
+                if (GetOptionalString(skill, "name") == skillId
+                    && skill.TryGetProperty("enabled", out JsonElement enabled) && enabled.ValueKind == JsonValueKind.True
+                    && GetOptionalString(skill, "path") is { } path && Path.IsPathFullyQualified(path))
+                {
+                    List<object> turnInputs =
+                    [
+                        new { type = "text", text = $"${skillId}" },
+                        new { type = "skill", name = skillId, path }
+                    ];
+                    turnInputs.AddRange(inputs);
+
+                    return (turnInputs, path);
+                }
+            }
+        }
+
+        throw new GenerationAttemptException(
+            "The selected Codex skill is not available or is disabled.", GenerationClientFailureCodes.CodexSkillUnavailable, false);
     }
 
     private async Task<JsonElement> RequestAsync(
-        string method, object parameters, CancellationToken ct, Action<JsonElement>? onNotification = null)
+        string method, object parameters, CancellationToken ct, Action<JsonElement>? onNotification = null,
+        Func<JsonElement, CancellationToken, Task<JsonElement?>>? requestHandler = null)
     {
         int id = ++_requestId;
         await SendAsync(new { id, method, @params = parameters }, ct).ConfigureAwait(false);
 
         while (true)
         {
-            JsonElement message = await ReadAsync(ct).ConfigureAwait(false);
+            JsonElement message = await ReadAsync(ct, requestHandler).ConfigureAwait(false);
 
             if (!message.TryGetProperty("id", out JsonElement replyId)
                 || replyId.ValueKind != JsonValueKind.Number
@@ -248,7 +364,8 @@ internal sealed class LocalCodexProtocol(TextReader input, TextWriter output, st
         }
     }
 
-    private async Task<JsonElement> ReadAsync(CancellationToken ct)
+    private async Task<JsonElement> ReadAsync(
+        CancellationToken ct, Func<JsonElement, CancellationToken, Task<JsonElement?>>? requestHandler = null)
     {
         while (true)
         {
@@ -258,8 +375,20 @@ internal sealed class LocalCodexProtocol(TextReader input, TextWriter output, st
 
             if (message.TryGetProperty("id", out JsonElement id) && message.TryGetProperty("method", out _))
             {
-                await SendAsync(new { id, error = new { code = -32601, message = "Unsupported request" } }, ct)
-                    .ConfigureAwait(false);
+                JsonElement? result = requestHandler is null
+                    ? null
+                    : await requestHandler(message, ct).ConfigureAwait(false);
+
+                if (result is { } response)
+                {
+                    await SendAsync(new { id, result = response }, ct).ConfigureAwait(false);
+                }
+                else
+                {
+                    await SendAsync(new { id, error = new { code = -32601, message = "Unsupported request" } }, ct)
+                        .ConfigureAwait(false);
+                }
+
                 continue;
             }
 

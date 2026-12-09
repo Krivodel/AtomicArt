@@ -32,6 +32,52 @@ public sealed class UniversalNanoBananaPanelViewModelTests
     private const int PromptDelayedSaveSettleMilliseconds = 500;
     private static readonly byte[] PngBytes = [.. GenerationImageFileSignatures.Png, 0x00];
 
+    [Theory]
+    [MemberData(nameof(LocalCodexTestFactory.RegisteredSkillIds), MemberType = typeof(LocalCodexTestFactory))]
+    public async Task GenerateCommand_WithAutomaticallyRegisteredSkill_UsesDefinitionForSelectionAndSavedMetadata(string skillId)
+    {
+        LocalCodexSkillCatalog skills = LocalCodexTestFactory.CreateSkillCatalog();
+        LocalCodexSkill skill = skills.Find(skillId)
+            ?? throw new InvalidOperationException($"The discovered skill '{skillId}' must be registered.");
+        Dictionary<string, string> strings = new(StringComparer.Ordinal)
+        {
+            [skill.LocalizationKey] = "Selected skill"
+        };
+        LocalCodexSettings settings = new();
+        RecordingGenerationPanelStateService state = new()
+        {
+            StateToLoad = new GenerationPanelState
+            {
+                PanelId = GenerationPanelIds.NanoBanana,
+                SelectedModelId = LocalCodexImageModel.Id,
+                CodexSkillId = skill.Id
+            }
+        };
+        CapturingGenerationRunDispatcher dispatcher = new();
+        using UniversalNanoBananaPanelViewModel panel = CreateViewModel(
+            imageModelOptionCatalog: new ImageModelOptionCatalog(settings), dispatcher: dispatcher,
+            generationPanelStateService: state, localCodexSettings: settings,
+            textProvider: new TestLocalizationTextProvider(strings), codexSkills: skills);
+
+        await panel.RestoreStateAsync(CancellationToken.None);
+        panel.CodexSkills.Select(option => option.Value).Should().Contain(skill.Id);
+        (panel.SelectedCodexSkill?.DisplayName).Should().Be(strings[skill.LocalizationKey]);
+        panel.Prompt = "A boat";
+        await panel.GenerateCommand.ExecuteAsync(null);
+
+        GenerationRunRequest captured = dispatcher.CapturedRequests.Should().ContainSingle().Which;
+        (captured.CodexTurnOptions?.SkillId).Should().Be(skill.Id);
+        GenerationRequestSettings saved = captured.StartSnapshot.RequestSettings
+            ?? throw new InvalidOperationException("The selected skill must be saved.");
+        saved.GetString(LocalCodexSkill.ParameterName).Should().Be(skill.Id);
+        saved.Parameters[LocalCodexSkill.ParameterName].ValueLocalizationKey.Should().Be(skill.LocalizationKey);
+
+        panel.ResetCodexSkillCommand.Execute(null);
+
+        (panel.SelectedCodexSkill?.Value).Should().Be(LocalCodexSkill.None);
+        state.SavedStates.Last().CodexSkillId.Should().BeNull();
+    }
+
     [Fact]
     public async Task PrepareStateRestoreAsync_WithDefaultLocalCodexAndRemoteCatalogOffline_AllowsGeneration()
     {
@@ -61,6 +107,7 @@ public sealed class UniversalNanoBananaPanelViewModelTests
         LocalCodexTextModel model = new("gpt-6.2-astra", "GPT-6.2 Astra", new[] { "medium", "high" }, "medium");
         viewModel.SelectedCodexTextModel = model;
         viewModel.SelectedCodexReasoningEffort = viewModel.CodexReasoningEfforts.Single(effort => effort.Value == "high");
+        viewModel.SelectedCodexSkill = viewModel.CodexSkills.Single(skill => skill.Value == ImageGenCodexSkillDefinition.SkillId);
         viewModel.SelectedAspectRatio = "21:9";
         viewModel.Prompt = "A blue circle";
         viewModel.GenerationCount = 2;
@@ -69,7 +116,7 @@ public sealed class UniversalNanoBananaPanelViewModelTests
 
         dispatcher.CapturedRequests.Should().HaveCount(2).And.AllSatisfy(request =>
         {
-            request.CodexTurnOptions.Should().Be(new LocalCodexTurnOptions(model.Id, model.DisplayName, "high"));
+            request.CodexTurnOptions.Should().Be(new LocalCodexTurnOptions(model.Id, model.DisplayName, "high", ImageGenCodexSkillDefinition.SkillId));
             request.StartSnapshot.ModelDisplayName.Should().Be("Codex, GPT-6.2 Astra");
             request.StartSnapshot.Prompt.Should().Be("A blue circle");
             GenerationRequestSettings snapshot = request.StartSnapshot.RequestSettings
@@ -77,9 +124,63 @@ public sealed class UniversalNanoBananaPanelViewModelTests
             snapshot.CodexTextModelId.Should().Be(model.Id);
             snapshot.GetString(GenerationParameterNames.AspectRatio).Should().Be("21:9");
             snapshot.GetString(GenerationParameterNames.ThinkingLevel).Should().Be("high");
+            snapshot.GetString(LocalCodexSkill.ParameterName).Should().Be(ImageGenCodexSkillDefinition.SkillId);
+            snapshot.Parameters[LocalCodexSkill.ParameterName].ValueLocalizationKey.Should().Be(ImageGenCodexSkillDefinition.NameLocalizationKey);
             request.Request.AspectRatio.Should().Be("21:9");
             request.Request.ThinkingLevel.Should().BeNull();
         });
+    }
+
+    [Fact]
+    public async Task GenerateCommand_WithSkillAndNoTextModel_UsesConfiguredModelWithSelectedSkill()
+    {
+        LocalCodexSettings settings = new();
+        CapturingGenerationRunDispatcher dispatcher = new();
+        using UniversalNanoBananaPanelViewModel panel = CreateViewModel(
+            imageModelOptionCatalog: new ImageModelOptionCatalog(settings), dispatcher: dispatcher, localCodexSettings: settings);
+        panel.SelectedCodexSkill = panel.CodexSkills.Single(skill => skill.Value == ImageGenCodexSkillDefinition.SkillId);
+        panel.Prompt = "A boat";
+
+        await panel.GenerateCommand.ExecuteAsync(null);
+
+        dispatcher.CapturedRequests.Should().ContainSingle().Which.CodexTurnOptions.Should()
+            .Be(new LocalCodexTurnOptions(null, null, null, ImageGenCodexSkillDefinition.SkillId));
+    }
+
+    [Theory]
+    [InlineData(null, LocalCodexSkill.None)]
+    [InlineData(ImageGenCodexSkillDefinition.SkillId, ImageGenCodexSkillDefinition.SkillId)]
+    [InlineData("removed-skill", LocalCodexSkill.None)]
+    public async Task RestoreStateAsync_WithSavedSkill_RestoresSupportedChoice(string? savedSkill, string expectedSkill)
+    {
+        LocalCodexSettings settings = new();
+        RecordingGenerationPanelStateService stateService = new()
+        {
+            StateToLoad = new GenerationPanelState
+            {
+                PanelId = GenerationPanelIds.NanoBanana,
+                SelectedModelId = LocalCodexImageModel.Id,
+                CodexSkillId = savedSkill
+            }
+        };
+        using UniversalNanoBananaPanelViewModel panel = CreateViewModel(
+            imageModelOptionCatalog: new ImageModelOptionCatalog(settings),
+            generationPanelStateService: stateService, localCodexSettings: settings);
+
+        await panel.RestoreStateAsync(CancellationToken.None);
+
+        panel.SelectedCodexSkill?.Value.Should().Be(expectedSkill);
+    }
+
+    [Fact]
+    public void SelectedCodexSkill_WhenChanged_SavesPanelState()
+    {
+        RecordingGenerationPanelStateService stateService = new();
+        using UniversalNanoBananaPanelViewModel panel = CreateViewModel(generationPanelStateService: stateService);
+
+        panel.SelectedCodexSkill = panel.CodexSkills.Single(skill => skill.Value == ImageGenCodexSkillDefinition.SkillId);
+
+        stateService.SavedStates.Should().ContainSingle().Which.CodexSkillId.Should().Be(ImageGenCodexSkillDefinition.SkillId);
     }
 
     [Fact]
@@ -117,11 +218,11 @@ public sealed class UniversalNanoBananaPanelViewModelTests
     }
 
     [Theory]
-    [InlineData(null, "Codex, GPT-6.2 Astra", null, "high")]
-    [InlineData("gpt-6.2-astra", "Codex, Old name", "medium", "medium")]
-    [InlineData("gpt-6.2-astra", "Codex, GPT-6.2 Astra", "retired-effort", "xhigh")]
+    [InlineData(null, "Codex, GPT-6.2 Astra", null, "high", null)]
+    [InlineData("gpt-6.2-astra", "Codex, Old name", "medium", "medium", ImageGenCodexSkillDefinition.SkillId)]
+    [InlineData("gpt-6.2-astra", "Codex, GPT-6.2 Astra", "retired-effort", "xhigh", null)]
     public async Task ReuseGenerationCommand_WithSavedCodexGeneration_RestoresModelAndEffort(
-        string? savedModelId, string modelDisplayName, string? savedEffort, string expectedEffort)
+        string? savedModelId, string modelDisplayName, string? savedEffort, string expectedEffort, string? savedSkill)
     {
         LocalCodexSettings settings = new();
         using UniversalNanoBananaPanelViewModel panel = CreateViewModel(
@@ -131,11 +232,15 @@ public sealed class UniversalNanoBananaPanelViewModelTests
         panel.CodexTextModels = new[] { first, second };
         panel.SelectedCodexTextModel = first;
         panel.SelectedCodexReasoningEffort = panel.CodexReasoningEfforts.Single(effort => effort.Value == "high");
+        panel.SelectedCodexSkill = panel.CodexSkills.Single(skill =>
+            skill.Value == (savedSkill is null ? ImageGenCodexSkillDefinition.SkillId : LocalCodexSkill.None));
         using GalleryViewModel gallery = GalleryViewModelTestFactory.CreateViewModel();
         gallery.ConfigureGenerationPresetTarget(panel);
         GenerationRequestSettings? requestSettings = savedModelId is null || savedEffort is null
             ? null
-            : GenerationRequestSettingsTestFactory.Create((GenerationParameterNames.ThinkingLevel, savedEffort))
+            : GenerationRequestSettingsTestFactory.Create(
+                (GenerationParameterNames.ThinkingLevel, savedEffort),
+                (LocalCodexSkill.ParameterName, savedSkill ?? LocalCodexSkill.None))
                 with { CodexTextModelId = savedModelId };
         GalleryItemState state = new()
         {
@@ -159,6 +264,7 @@ public sealed class UniversalNanoBananaPanelViewModelTests
 
         panel.SelectedCodexTextModel.Should().Be(savedModelId is null ? first : second);
         (panel.SelectedCodexReasoningEffort?.Value).Should().Be(expectedEffort);
+        panel.SelectedCodexSkill?.Value.Should().Be(savedSkill ?? LocalCodexSkill.None);
     }
 
     [Fact]
@@ -2344,8 +2450,12 @@ public sealed class UniversalNanoBananaPanelViewModelTests
         IApiEndpointService? apiEndpointService = null,
         IUiThreadDispatcher? uiThreadDispatcher = null,
         bool initializeCatalog = true,
-        LocalCodexSettings? localCodexSettings = null)
+        LocalCodexSettings? localCodexSettings = null,
+        ILocalizationTextProvider? textProvider = null,
+        LocalCodexSkillCatalog? codexSkills = null)
     {
+        ILocalizationTextProvider localization = textProvider ?? TestLocalizationTextProvider.Default;
+        LocalCodexSkillCatalog skillCatalog = codexSkills ?? LocalCodexTestFactory.CreateSkillCatalog();
         IImageGenerationApiClient generationApiClient = apiClient ?? new SuccessfulImageGenerationApiClient();
         IGenerationLifecycleEventHub generationLifecycleEventHub =
             lifecycleEventHub ?? new TestGenerationLifecycleEventHub();
@@ -2369,7 +2479,7 @@ public sealed class UniversalNanoBananaPanelViewModelTests
                 attachmentPreparationService ?? new PassThroughAttachedImagePreparationService(),
                 attachmentStore ?? new InMemoryPanelAttachmentStore()),
             new NanoBanana2GenerationRunner(
-                new NanoBanana2GenerationRequestBuilder(),
+                new NanoBanana2GenerationRequestBuilder(skillCatalog),
                 generationRunDispatcher),
             generationPanelStateService ?? new RecordingGenerationPanelStateService(),
             imageViewerService ?? new RecordingImageViewerService(),
@@ -2377,13 +2487,14 @@ public sealed class UniversalNanoBananaPanelViewModelTests
             new NanoBanana2QuoteViewModel(
                 new GenerationPricePreviewEstimator(),
                 new NanoBanana2PanelTextFormatter(
-                    TestLocalizationTextProvider.Default)),
+                    localization)),
             new WeakReferenceMessenger(),
             viewModelErrorHandler,
-            TestLocalizationTextProvider.Default,
+            localization,
             new NanoBanana2PanelTextFormatter(
-                TestLocalizationTextProvider.Default),
-            TestApiConfiguration.CreateStateWritePolicy());
+                localization),
+            TestApiConfiguration.CreateStateWritePolicy(),
+            skillCatalog);
 
         return viewModel;
     }

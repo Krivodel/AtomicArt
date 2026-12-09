@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 using FluentAssertions;
 using Moq;
 using Xunit;
@@ -7,6 +9,7 @@ using AtomicArt.Desktop.Services;
 using AtomicArt.Desktop.Services.Gallery;
 using AtomicArt.Desktop.Services.Gallery.State;
 using AtomicArt.Desktop.Services.Generation;
+using AtomicArt.Desktop.Services.Generation.LocalCodex;
 using AtomicArt.Desktop.Tests.Services.Generation;
 using AtomicArt.Desktop.Tests.TestDoubles;
 using AtomicArt.Desktop.ViewModels.Gallery;
@@ -22,8 +25,19 @@ public sealed class GalleryGenerationFailedHandlerTests
     {
         GalleryLifecycleViewStateController view = GalleryLifecycleTestFactory.CreateViewStateController(
             GenerationItemStatusDescriptorRegistryTestFactory.Create());
-        await view.ApplyStartedAsync(GalleryLifecycleTestFactory.CreateStartedEvent(CorrelationId, 1), CancellationToken.None);
-        GenerationChatResult reply = new("The image generator rejected the request.", null);
+        GenerationStartSnapshot start = new(LocalCodexImageModel.Id, LocalCodexImageModel.Option.DisplayName,
+            "Prompt", GenerationAspectRatios.Auto, LocalCodexImageModel.Automatic, 1, 0,
+            new DateTime(2026, 12, 9, 12, 0, 0, DateTimeKind.Utc));
+        await view.ApplyStartedAsync(new GenerationLifecycleEvent(
+            CorrelationId, GenerationLifecycleStatus.Started, start, null, null), CancellationToken.None);
+        GenerationChatResult reply = new("The image generator rejected the request.", null)
+        {
+            ToolEvents = new GenerationChatToolEvent[]
+            {
+                new GenerationChatToolEvent("item/started", new DateTime(2026, 12, 9, 12, 0, 0, DateTimeKind.Utc),
+                    JsonSerializer.SerializeToElement(new { item = new { type = "commandExecution", command = "Read SKILL.md" } }))
+            }
+        };
         GenerationChatRun run = new();
         TaskCompletionSource saving = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource saved = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -52,6 +66,8 @@ public sealed class GalleryGenerationFailedHandlerTests
         GenerationItemViewModel restored = GenerationItemViewModel.Restore(persisted, null, null,
             GenerationItemStatusDescriptorRegistryTestFactory.Create(), TestLocalizationTextProvider.Default);
         restored.ChatResult.Should().Be(reply);
+        (restored.ChatHistory?.IncludesCardTurn).Should().BeTrue();
+        (restored.ChatHistory?.Messages[^1].ToolEvents).Should().ContainSingle();
         restored.IsFailed.Should().BeTrue();
         restored.FailureCode.Should().Be(GenerationClientFailureCodes.CodexNoImage);
     }

@@ -5,6 +5,8 @@ namespace AtomicArt.Desktop.Services.Generation.LocalCodex;
 internal sealed record LocalCodexTurnResult(
     string ThreadId, string? ModelId, JsonElement? Image, string Text)
 {
+    internal IReadOnlyList<GenerationChatToolEvent>? ToolEvents { get; init; }
+
     internal GenerationChatImageCall GetImageCall(string hash)
     {
         JsonElement image = Image ?? throw new InvalidOperationException("A text reply has no image generation record.");

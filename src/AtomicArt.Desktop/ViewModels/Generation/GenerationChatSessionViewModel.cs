@@ -550,6 +550,7 @@ internal sealed partial class GenerationChatSessionViewModel : AsyncOperationVie
                 {
                     SourceCardId = item.Id,
                     ImageGeneration = batch.Generation.Runs.Count > 1 ? item.ChatResult?.ImageGeneration : snapshot.ImageGeneration,
+                    ToolEvents = batch.Generation.Runs.Count > 1 ? item.ChatResult?.ToolEvents : snapshot.ToolEvents,
                     Images = batch.Generation.Runs.Count > 1
                         ? snapshot.Images.Where(image => image == item.ChatResult?.Image || !variants.Contains(image)).ToArray()
                         : snapshot.Images

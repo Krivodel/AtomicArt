@@ -12,4 +12,6 @@ public sealed record GenerationChatMessage(
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Guid? SourceCardId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<GenerationChatToolEvent>? ToolEvents { get; init; }
 }

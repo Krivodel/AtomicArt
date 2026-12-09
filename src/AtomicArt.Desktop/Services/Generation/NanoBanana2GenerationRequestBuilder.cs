@@ -1,12 +1,20 @@
 using System.Text.Json;
 
 using AtomicArt.Contracts.Generation;
+using AtomicArt.Desktop.Resources;
 using AtomicArt.Desktop.Services.Generation.LocalCodex;
 
 namespace AtomicArt.Desktop.Services.Generation;
 
 public sealed class NanoBanana2GenerationRequestBuilder : IGenerationModelService
 {
+    private readonly LocalCodexSkillCatalog _codexSkills;
+
+    public NanoBanana2GenerationRequestBuilder(LocalCodexSkillCatalog codexSkills)
+    {
+        _codexSkills = codexSkills ?? throw new ArgumentNullException(nameof(codexSkills));
+    }
+
     public ImageGenerationRequestDto CreateValidatedRequest(
         ImageModelOption selectedModel,
         string prompt,
@@ -93,6 +101,14 @@ public sealed class NanoBanana2GenerationRequestBuilder : IGenerationModelServic
                 GenerationParameterNames.ThinkingLevel,
                 JsonSerializer.SerializeToElement(effort),
                 parameters.SelectedModel);
+        }
+
+        if (codexOptions?.SkillId is { } skillId)
+        {
+            LocalCodexSkill skill = _codexSkills.Find(skillId)
+                ?? throw new ArgumentException($"The Codex skill '{skillId}' is not registered.", nameof(parameters));
+            savedParameters[LocalCodexSkill.ParameterName] = new GenerationSavedParameter(
+                JsonSerializer.SerializeToElement(skill.Id), GenerationUiLocalizationKeys.Skill.Label, skill.LocalizationKey);
         }
 
         GenerationRequestSettings settings = new(savedParameters, codexOptions?.ModelId);

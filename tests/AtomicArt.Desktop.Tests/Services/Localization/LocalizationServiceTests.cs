@@ -449,6 +449,8 @@ public sealed class LocalizationServiceTests : IDisposable
             LocalizationServiceTests.CollectDeclaredLocalizationKeys(keyOwner, keys);
         }
 
+        keys.UnionWith(LocalCodexTestFactory.CreateSkillCatalog().Skills.Select(skill => skill.LocalizationKey));
+
         return keys;
     }
 

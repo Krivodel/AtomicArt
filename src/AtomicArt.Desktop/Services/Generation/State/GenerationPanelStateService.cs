@@ -169,6 +169,7 @@ public sealed class GenerationPanelStateService : IGenerationPanelStateService
             Complexity = state.Complexity,
             CodexTextModelId = state.CodexTextModelId,
             CodexReasoningEffort = state.CodexReasoningEffort,
+            CodexSkillId = state.CodexSkillId,
             ThinkingLevel = GenerationPanelOptionCompatibility.ResolveRememberedThinkingLevel(
                 state.ThinkingLevel,
                 selectedModel,

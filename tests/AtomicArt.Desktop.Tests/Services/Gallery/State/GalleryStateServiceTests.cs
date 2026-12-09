@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 using Microsoft.Extensions.Logging.Abstractions;
 
 using FluentAssertions;
@@ -127,7 +129,20 @@ public sealed partial class GalleryStateServiceTests
             GalleryItemState original = GalleryItemStateTestFactory.CreateGenerated(
                 chatResult: new GenerationChatResult("Original reply", stored[0]));
             GenerationChatHistory history = new(
-                new GenerationChatMessage[] { new GenerationChatMessage(false, "Source prompt", CreatedAtUtc, Array.Empty<GenerationReference>()), new GenerationChatMessage(true, "Edited reply", CompletedAtUtc, new GenerationReference[] { stored[1] }) });
+                new GenerationChatMessage[]
+                {
+                    new GenerationChatMessage(false, "Source prompt", CreatedAtUtc, Array.Empty<GenerationReference>()),
+                    new GenerationChatMessage(true, "Edited reply", CompletedAtUtc, new GenerationReference[] { stored[1] })
+                    {
+                        ToolEvents = new GenerationChatToolEvent[]
+                        {
+                            new GenerationChatToolEvent("item/completed", CompletedAtUtc, JsonSerializer.SerializeToElement(new
+                            {
+                                item = new { type = "commandExecution", command = "Read SKILL.md", aggregatedOutput = "Skill instructions" }
+                            }))
+                        }
+                    }
+                });
             GalleryItemState branch = GalleryItemStateTestFactory.CreateGenerated(chatHistory: history);
             await service.SaveAsync(new GalleryItemState[] { original, branch }, CancellationToken.None);
             references.Release(lease);
@@ -142,7 +157,12 @@ public sealed partial class GalleryStateServiceTests
             item.ChatHistory.Should().BeNull();
             item.ChatId.Should().Be(history.Id);
             GenerationChatStore chats = new(stateStore, NullLogger<GenerationChatStore>.Instance, paths, new DataRootAccessCoordinator());
-            (await chats.LoadAsync(history.Id, CancellationToken.None)).Should().BeEquivalentTo(history);
+            GenerationChatHistory restoredHistory = await chats.LoadAsync(history.Id, CancellationToken.None);
+            restoredHistory.Should().BeEquivalentTo(history, options => options
+                .Using<JsonElement>(context => JsonElement.DeepEquals(context.Subject, context.Expectation).Should().BeTrue())
+                .WhenTypeIs<JsonElement>());
+            restoredHistory.Messages[^1].ToolEvents?[0].Parameters.GetProperty("item").GetProperty("aggregatedOutput")
+                .GetString().Should().Be("Skill instructions");
             string galleryJson = await File.ReadAllTextAsync(Path.Combine(paths.StateDirectory, "gallery.json"));
             galleryJson.Should().NotContain("Edited reply").And.NotContain("Source prompt").And.NotContain("chatHistory");
             Directory.GetFiles(paths.ChatsDirectory, "*.json").Should().ContainSingle();

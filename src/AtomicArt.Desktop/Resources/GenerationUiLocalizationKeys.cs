@@ -42,6 +42,13 @@ public static class GenerationUiLocalizationKeys
         public const string Ultra = "Generation.Thinking.Ultra";
     }
 
+    public static class Skill
+    {
+        public const string Label = "Generation.Skill.Label";
+        public const string None = "Generation.Skill.None";
+        public const string Unavailable = "Generation.Skill.Unavailable";
+    }
+
     public static class Quality
     {
         public const string Label = "Generation.Quality.Label";

@@ -1,7 +1,5 @@
 using System.Text.Json;
 
-using Microsoft.Extensions.Logging.Abstractions;
-
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.VisualTree;
@@ -14,6 +12,7 @@ using AtomicArt.Desktop.Services;
 using AtomicArt.Desktop.Services.Generation.LocalCodex;
 using AtomicArt.Desktop.Services.Settings;
 using AtomicArt.Desktop.Tests.Common;
+using AtomicArt.Desktop.Tests.TestDoubles;
 using AtomicArt.Desktop.Tests.ViewModels;
 using AtomicArt.Desktop.ViewModels.Settings;
 using AtomicArt.Desktop.Views.Settings;
@@ -37,7 +36,7 @@ public sealed class LocalCodexSettingViewTests : DesktopControlTestBase
             state.Setup(service => service.ApplyValue(It.IsAny<ISettingsDefinition>(), It.IsAny<string>()))
                 .Callback((ISettingsDefinition _, string value) => settings.ApplySerializedValue(value));
             using LocalCodexSettingViewModel viewModel = new(new LocalCodexSettingDefinition(), state.Object, settings,
-                new LocalCodexAppServer(NullLogger<LocalCodexAppServer>.Instance),
+                LocalCodexTestFactory.CreateAppServer(),
                 new TestViewModelErrorHandler(), TestLocalizationTextProvider.Default);
             LocalCodexSettingView view = new() { DataContext = viewModel };
             TextBlock referenceLabel = new() { Text = "Existing setting", Classes = { "settings-label" } };

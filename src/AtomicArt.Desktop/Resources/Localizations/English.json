@@ -124,6 +124,12 @@
       "Options": {
         "Auto": "Auto"
       },
+      "Skill": {
+        "Label": "Skill",
+        "None": "None",
+        "ImageGen": "Image Gen",
+        "Unavailable": "The selected skill is unavailable in this Codex installation."
+      },
       "Thinking": {
         "Label": "Thinking level",
         "TextModel": "Text model",

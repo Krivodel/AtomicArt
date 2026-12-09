@@ -44,23 +44,7 @@ internal sealed class LocalCodexInputPreparation : IDisposable
 
             foreach (GenerationChatMessage message in history.Messages)
             {
-                string role = message.IsAssistant ? "assistant" : "user";
-                string entry = message.ImageGeneration is { } call && message.IsAssistant
-                    ? JsonSerializer.Serialize(new
-                    {
-                        role,
-                        text = message.Text,
-                        imageGeneration = new
-                        {
-                            revisedPrompt = call.RevisedPrompt,
-                            transparentBackground = call.TransparentBackground,
-                            generationId = call.GenerationId,
-                            outputImageIndex = message.Images.Select((image, index) => (image, index))
-                                .Where(pair => pair.image.Hash == call.ImageHash).Select(pair => (int?)pair.index).FirstOrDefault()
-                        }
-                    }, HistoryOptions)
-                    : JsonSerializer.Serialize(new { role, text = message.Text }, HistoryOptions);
-                _inputs.Add(new { type = "text", text = entry });
+                _inputs.Add(new { type = "text", text = SerializeHistoryMessage(message) });
 
                 foreach (GenerationReference reference in message.Images)
                 {
@@ -91,6 +75,59 @@ internal sealed class LocalCodexInputPreparation : IDisposable
         {
             await AddImageAsync(reference, ct).ConfigureAwait(false);
         }
+    }
+
+    private static string SerializeHistoryMessage(GenerationChatMessage message)
+    {
+        Dictionary<string, object?> entry = new(StringComparer.Ordinal)
+        {
+            ["role"] = message.IsAssistant ? "assistant" : "user",
+            ["text"] = message.Text
+        };
+
+        if (message.IsAssistant)
+        {
+            IReadOnlyList<JsonElement> toolCalls = GetSkillReferenceCalls(message.ToolEvents);
+
+            if (toolCalls.Count > 0)
+            {
+                entry["toolCalls"] = toolCalls;
+            }
+
+            if (message.ImageGeneration is { } call)
+            {
+                entry["imageGeneration"] = new
+                {
+                    revisedPrompt = call.RevisedPrompt,
+                    transparentBackground = call.TransparentBackground,
+                    generationId = call.GenerationId,
+                    outputImageIndex = message.Images.Select((image, index) => (image, index))
+                        .Where(pair => pair.image.Hash == call.ImageHash).Select(pair => (int?)pair.index).FirstOrDefault()
+                };
+            }
+        }
+
+        return JsonSerializer.Serialize(entry, HistoryOptions);
+    }
+
+    private static IReadOnlyList<JsonElement> GetSkillReferenceCalls(IReadOnlyList<GenerationChatToolEvent>? events)
+    {
+        List<JsonElement> calls = [];
+
+        foreach (GenerationChatToolEvent toolEvent in events ?? Array.Empty<GenerationChatToolEvent>())
+        {
+            if (toolEvent.Method == "item/completed"
+                && toolEvent.Parameters.ValueKind == JsonValueKind.Object
+                && toolEvent.Parameters.TryGetProperty("item", out JsonElement item)
+                && item.ValueKind == JsonValueKind.Object
+                && LocalCodexProtocol.GetOptionalString(item, "type") == "dynamicToolCall"
+                && LocalCodexProtocol.GetOptionalString(item, "tool") == LocalCodexSkillReferenceTool.Name)
+            {
+                calls.Add(item);
+            }
+        }
+
+        return calls;
     }
 
     private async Task AddImageAsync(GenerationReference reference, CancellationToken ct)

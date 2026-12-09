@@ -193,6 +193,11 @@ public sealed partial class GenerationChatMessageViewModel : AsyncOperationViewM
             _message = _message with { SourceCardId = sourceCardId };
         }
 
+        if (result is not null && !hadSuccessfulImage && !IsVariantChoice)
+        {
+            _message = _message with { ToolEvents = result.ToolEvents };
+        }
+
         if (result is { IsTextReply: true })
         {
             if (!IsVariantChoice)

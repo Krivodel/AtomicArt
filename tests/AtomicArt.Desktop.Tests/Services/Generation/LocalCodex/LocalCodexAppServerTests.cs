@@ -1,11 +1,10 @@
 using System.Text.Json;
 
-using Microsoft.Extensions.Logging.Abstractions;
-
 using FluentAssertions;
 using Xunit;
 
 using AtomicArt.Desktop.Services.Generation.LocalCodex;
+using AtomicArt.Desktop.Tests.TestDoubles;
 using AtomicArt.Tests.Common;
 
 namespace AtomicArt.Desktop.Tests.Services.Generation.LocalCodex;
@@ -30,7 +29,7 @@ public sealed class LocalCodexAppServerTests
             await File.WriteAllBytesAsync(path, new byte[] { 1, 2, 3 });
             string otherPath = Path.Combine(directory, "other.png");
             await File.WriteAllBytesAsync(otherPath, new byte[] { 4, 5, 6 });
-            LocalCodexAppServer server = new(NullLogger<LocalCodexAppServer>.Instance);
+            LocalCodexAppServer server = LocalCodexTestFactory.CreateAppServer();
             JsonElement image = JsonSerializer.SerializeToElement(new { savedPath = path });
 
             server.DeleteGeneratedImage(root, ThreadId, image);
@@ -47,7 +46,7 @@ public sealed class LocalCodexAppServerTests
     [Fact]
     public void DeleteGeneratedImage_WithMalformedOptionalPath_DoesNotFailTheImportedGeneration()
     {
-        LocalCodexAppServer server = new(NullLogger<LocalCodexAppServer>.Instance);
+        LocalCodexAppServer server = LocalCodexTestFactory.CreateAppServer();
         JsonElement image = JsonSerializer.SerializeToElement(new { savedPath = Path.Combine(Path.GetTempPath(), "invalid\0.png") });
 
         Action delete = () => server.DeleteGeneratedImage(Path.GetTempPath(), ThreadId, image);

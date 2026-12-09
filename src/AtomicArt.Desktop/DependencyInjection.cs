@@ -368,6 +368,8 @@ public static class DependencyInjection
         services.AddSingleton<DesktopModelPanelRegistry>();
         services.AddSingleton<GenerationModelVisibilityService>();
         services.AddSingleton<LocalCodexSettings>();
+        services.AddLocalCodexSkills();
+        services.AddSingleton<LocalCodexSkillReferenceTool>();
         services.AddSingleton<LocalCodexAppServer>();
         services.AddTransient<LocalCodexGenerationClient>();
         services.AddSingleton<IImageModelOptionCatalog, ImageModelOptionCatalog>();
@@ -485,24 +487,6 @@ public static class DependencyInjection
             typeof(IGenerationItemStatusDescriptor),
             typeof(IRegisteredGenerationItemStatusDescriptor),
             type => DesktopTypeDiscovery.FindAllImplementations(type));
-    }
-
-    private static IServiceCollection AddSharedSingletonImplementationsByConvention(
-        this IServiceCollection services,
-        Type serviceType,
-        Type markerType,
-        Func<Type, IEnumerable<Type>> findImplementationTypes)
-    {
-        ArgumentNullException.ThrowIfNull(findImplementationTypes);
-
-        IReadOnlyList<Type> implementationTypes = findImplementationTypes(markerType).ToList();
-
-        foreach (Type implementationType in implementationTypes)
-        {
-            services.AddSharedSingletonImplementation(serviceType, implementationType);
-        }
-
-        return services;
     }
 
     private static IServiceCollection AddModelPanelViewModelsByConvention(this IServiceCollection services)

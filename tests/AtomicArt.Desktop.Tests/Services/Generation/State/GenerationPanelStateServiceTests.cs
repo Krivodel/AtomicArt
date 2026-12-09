@@ -3,6 +3,7 @@ using Xunit;
 
 using AtomicArt.Contracts.Generation;
 using AtomicArt.Desktop.Services;
+using AtomicArt.Desktop.Services.Generation.LocalCodex;
 using AtomicArt.Desktop.Services.Generation.State;
 using AtomicArt.Desktop.Services.State;
 
@@ -31,6 +32,7 @@ public sealed class GenerationPanelStateServiceTests
             Quality = "medium",
             Complexity = "high",
             ThinkingLevel = "high",
+            CodexSkillId = ImageGenCodexSkillDefinition.SkillId,
             Prompt = FirstPrompt
         };
         GenerationPanelState secondState = new()
@@ -71,6 +73,7 @@ public sealed class GenerationPanelStateServiceTests
         savedState.Panels[FirstPanelId].Quality.Should().Be("medium");
         savedState.Panels[FirstPanelId].Complexity.Should().Be("high");
         savedState.Panels[FirstPanelId].ThinkingLevel.Should().Be("high");
+        savedState.Panels[FirstPanelId].CodexSkillId.Should().Be(ImageGenCodexSkillDefinition.SkillId);
         savedState.Panels.Should().ContainKey(SecondPanelId)
             .WhoseValue.Prompt.Should().Be(SecondPrompt);
         savedState.Panels[SecondPanelId].Attachments.Should().ContainSingle();
@@ -88,6 +91,7 @@ public sealed class GenerationPanelStateServiceTests
                 Resolution = "missing-resolution",
                 GenerationCount = 999,
                 ThinkingLevel = "missing-thinking",
+                CodexSkillId = ImageGenCodexSkillDefinition.SkillId,
                 Prompt = FirstPrompt
             });
 
@@ -98,6 +102,7 @@ public sealed class GenerationPanelStateServiceTests
         state.Temperature.Should().Be(
             ApiModelMetadataTestCatalog.LoadNanoBanana2Metadata().Temperature.Default);
         state.ThinkingLevel.Should().Be("minimal");
+        state.CodexSkillId.Should().Be(ImageGenCodexSkillDefinition.SkillId);
         state.GenerationCount.Should().Be(1);
         state.Prompt.Should().Be(FirstPrompt);
     }

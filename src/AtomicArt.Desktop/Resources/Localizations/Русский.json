@@ -124,6 +124,12 @@
       "Options": {
         "Auto": "Авто"
       },
+      "Skill": {
+        "Label": "Скилл",
+        "None": "Нет",
+        "ImageGen": "Image Gen",
+        "Unavailable": "Выбранный скилл недоступен в этой установке Codex."
+      },
       "Thinking": {
         "Label": "Уровень размышлений",
         "TextModel": "Текстовая модель",

@@ -1412,7 +1412,7 @@ public sealed class NanoBanana2PanelViewTests : AnimatedGalleryControlTestBase
             Border panel = GetTemperaturePopupContent(popup);
             Button[] resetButtons = panel.GetLogicalDescendants().OfType<Button>().ToArray();
 
-            resetButtons.Should().HaveCount(4);
+            resetButtons.Should().HaveCount(6);
             resetButtons.Should().AllSatisfy(button =>
             {
                 Grid.GetColumn(button).Should().Be(0);
@@ -1483,12 +1483,9 @@ public sealed class NanoBanana2PanelViewTests : AnimatedGalleryControlTestBase
             ComboBox[] dropdowns = view.GetLogicalDescendants().OfType<ComboBox>().ToArray();
             ComboBox imageModel = dropdowns.Single(dropdown => ReferenceEquals(dropdown.SelectedItem, viewModel.SelectedModel));
             ComboBox textModel = dropdowns.Single(dropdown => ReferenceEquals(dropdown.SelectedItem, model));
-            StackPanel codexOptions = textModel.Parent as StackPanel
-                ?? throw new InvalidOperationException("The text model dropdown should be in the Codex options.");
-
             aspectRatio.IsVisible.Should().BeTrue();
             Grid.GetColumn(aspectRatio).Should().BeGreaterThan(Grid.GetColumn(imageModel))
-                .And.BeLessThan(Grid.GetColumn(codexOptions));
+                .And.BeLessThan(Grid.GetColumn(textModel));
             aspectRatio.Items.Cast<GenerationOptionViewModel>().Select(option => option.Value).Should()
                 .Equal(GenerationAspectRatios.Auto, "1:1", "9:16", "16:9", "21:9");
             aspectRatio.SelectedItem.Should().BeSameAs(viewModel.AspectRatioOptions[0]);
@@ -1512,6 +1509,84 @@ public sealed class NanoBanana2PanelViewTests : AnimatedGalleryControlTestBase
         });
     }
 
+    [Theory]
+    [InlineData(640d, false)]
+    [InlineData(1600d, true)]
+    public async Task CodexOptions_WhenPanelWidthChanges_CollapseWithoutChangingHeightAndSupportSkillReset(
+        double panelWidth, bool expectedInline)
+    {
+        await DispatchAsync(() =>
+        {
+            ImageModelOptionCatalog catalog = new(new LocalCodexSettings());
+            BuiltInLocalizationCatalog languages = BuiltInLocalizationCatalog.FromAssemblies(typeof(NanoBanana2PanelView).Assembly);
+            using UniversalNanoBananaPanelViewModel panel = CreateViewModel(
+                imageModelOptionCatalog: catalog, textProvider: new TestLocalizationTextProvider(languages.Russian.Strings));
+            LocalCodexTextModel model = new("gpt-6.1-sol", "GPT-6.1-Sol", new[] { "high", "xhigh" }, "xhigh");
+            panel.SelectedCodexSkill?.Value.Should().Be(LocalCodexSkill.None);
+            panel.CodexSkills.First().DisplayName.Should().Be("Нет");
+            panel.CodexSkills.Select(skill => skill.DisplayName).Should().Contain("Image Gen");
+            panel.SelectedCodexSkill = panel.CodexSkills.Single(skill => skill.Value == ImageGenCodexSkillDefinition.SkillId);
+            TestUiFrameScheduler frameScheduler = new();
+            NanoBanana2PanelView view = new(frameScheduler) { DataContext = panel };
+            Window window = Show(view, 1600d, ExpandedPanelHeight);
+
+            try
+            {
+                panel.CodexTextModels = new LocalCodexTextModel[] { model };
+                panel.SelectedCodexTextModel = model;
+                panel.SelectedCodexReasoningEffort = panel.CodexReasoningEfforts.Single(effort => effort.Value == "xhigh");
+                RenderOptionsLayout(window, frameScheduler);
+                ShowGenerationOptions(view, window);
+                Grid row = view.FindControl<Grid>("GenerationParametersRow")
+                    ?? throw new InvalidOperationException("The generation parameters row was not found.");
+                double rowHeight = row.Bounds.Height;
+                view.Measure(new Size(window.Width, double.PositiveInfinity));
+                double minimumHeight = view.DesiredSize.Height;
+
+                window.Width = panelWidth;
+                RenderOptionsLayout(window, frameScheduler);
+
+                row.Bounds.Height.Should().Be(rowHeight);
+                view.Measure(new Size(window.Width, double.PositiveInfinity));
+                view.DesiredSize.Height.Should().Be(minimumHeight);
+                GetInlineOptionsHost(view).IsVisible.Should().Be(expectedInline);
+                GetTemperatureButton(view).IsVisible.Should().Be(!expectedInline);
+                panel.SelectedCodexSkill?.Value.Should().Be(ImageGenCodexSkillDefinition.SkillId);
+                panel.SelectedCodexReasoningEffort?.Value.Should().Be("xhigh");
+                ShowGenerationOptions(view, window);
+                GenerationOptionSelector selector = view.FindControl<GenerationOptionSelector>("CodexSkillSelector")
+                    ?? throw new InvalidOperationException("The Codex skill selector was not found.");
+                Button reset = GetResetButton(selector, panel.ResetCodexSkillCommand);
+                reset.GetVisualDescendants().OfType<PathIcon>().Should().ContainSingle().Which.Data.Should().NotBeNull();
+                Control host = expectedInline
+                    ? GetInlineOptionsHost(view)
+                    : GetTemperaturePopupContent(GetTemperaturePopup(view));
+                AssertContainedByPanel(selector, host);
+                GenerationOptionSelector reasoning = view.FindControl<GenerationOptionSelector>("CodexReasoningSelector")
+                    ?? throw new InvalidOperationException("The Codex reasoning selector was not found.");
+                AssertContainedByPanel(reasoning, host);
+
+                ClickOptionResetButton(reset);
+
+                panel.SelectedCodexSkill?.Value.Should().Be(LocalCodexSkill.None);
+                panel.SelectedCodexTextModel.Should().BeSameAs(model);
+                panel.SelectedCodexReasoningEffort?.Value.Should().Be("xhigh");
+
+                window.Width = 1600d;
+                RenderOptionsLayout(window, frameScheduler);
+
+                GetInlineOptionsHost(view).IsVisible.Should().BeTrue();
+                row.Bounds.Height.Should().Be(rowHeight);
+                view.FindControl<GenerationOptionSelector>("CodexSkillSelector").Should().BeSameAs(selector);
+                panel.SelectedCodexSkill?.Value.Should().Be(LocalCodexSkill.None);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
     [Fact]
     public async Task CodexReasoningIcon_WhenClicked_ResetsEffortAndKeepsTextModel()
     {
@@ -1529,6 +1604,7 @@ public sealed class NanoBanana2PanelViewTests : AnimatedGalleryControlTestBase
             try
             {
                 UpdateOptionsLayout(window);
+                ShowGenerationOptions(view, window);
                 GenerationOptionSelector selector = view.FindControl<GenerationOptionSelector>("CodexReasoningSelector")
                     ?? throw new InvalidOperationException("The Codex reasoning selector was not found.");
 
@@ -1742,6 +1818,7 @@ public sealed class NanoBanana2PanelViewTests : AnimatedGalleryControlTestBase
         IImageModelOptionCatalog modelOptionCatalog =
             imageModelOptionCatalog ?? CreateLoadedImageModelOptionCatalog();
         textProvider ??= TestLocalizationTextProvider.Default;
+        LocalCodexSkillCatalog skillCatalog = LocalCodexTestFactory.CreateSkillCatalog();
         NanoBanana2PanelTextFormatter textFormatter = new(textProvider);
 
         return new UniversalNanoBananaPanelViewModel(
@@ -1759,7 +1836,7 @@ public sealed class NanoBanana2PanelViewTests : AnimatedGalleryControlTestBase
                 new PassThroughAttachedImagePreparationService(),
                 new NoOpPanelAttachmentStore()),
             new NanoBanana2GenerationRunner(
-                new NanoBanana2GenerationRequestBuilder(),
+                new NanoBanana2GenerationRequestBuilder(skillCatalog),
                 generationRunDispatcher),
             new NoOpGenerationPanelStateService(),
             new NullImageViewerService(),
@@ -1771,7 +1848,8 @@ public sealed class NanoBanana2PanelViewTests : AnimatedGalleryControlTestBase
             new TestViewModelErrorHandler(),
             textProvider,
             textFormatter,
-            TestApiConfiguration.CreateStateWritePolicy());
+            TestApiConfiguration.CreateStateWritePolicy(),
+            skillCatalog);
     }
 
     private static Task AttachImageFromSourceAsync(
@@ -1805,13 +1883,17 @@ public sealed class NanoBanana2PanelViewTests : AnimatedGalleryControlTestBase
 
     private static void RenderOptionsLayout(ShownPanelContext context)
     {
-        Window window = context.Window;
+        RenderOptionsLayout(context.Window, context.FrameScheduler);
+    }
+
+    private static void RenderOptionsLayout(Window window, TestUiFrameScheduler frameScheduler)
+    {
         UpdateOptionsLayout(window);
 
-        if (context.FrameScheduler.HasQueuedFrame)
+        if (frameScheduler.HasQueuedFrame)
         {
-            context.FrameScheduler.RunNextFrame(TimeSpan.Zero);
-            context.FrameScheduler.RunNextFrame(TimeSpan.FromSeconds(1d));
+            frameScheduler.RunNextFrame(TimeSpan.Zero);
+            frameScheduler.RunNextFrame(TimeSpan.FromSeconds(1d));
         }
 
         window.CaptureRenderedFrame();
@@ -1820,13 +1902,17 @@ public sealed class NanoBanana2PanelViewTests : AnimatedGalleryControlTestBase
     private static void ShowGenerationOptions(ShownPanelContext context)
     {
         RenderOptionsLayout(context);
+        ShowGenerationOptions(context.View, context.Window);
+    }
 
-        if (!GetInlineOptionsHost(context.View).IsVisible && !GetTemperaturePopup(context.View).IsOpen)
+    private static void ShowGenerationOptions(NanoBanana2PanelView view, Window window)
+    {
+        if (!GetInlineOptionsHost(view).IsVisible && !GetTemperaturePopup(view).IsOpen)
         {
-            OpenTemperaturePopup(context.View);
+            OpenTemperaturePopup(view);
         }
 
-        UpdateOptionsLayout(context.Window);
+        UpdateOptionsLayout(window);
     }
 
     private static Button GetOptionResetButton(NanoBanana2PanelView view, IRelayCommand command)
@@ -1840,7 +1926,8 @@ public sealed class NanoBanana2PanelViewTests : AnimatedGalleryControlTestBase
     private static Button GetResetButton(Control selector, IRelayCommand command)
     {
         return selector.GetLogicalDescendants().OfType<Button>()
-            .Single(button => ReferenceEquals(button.Command, command));
+            .Single(button => ReferenceEquals(button.Command, command)
+                && button.GetLogicalAncestors().OfType<GenerationOptionSelector>().All(option => option.IsVisible));
     }
 
     private static GenerationOptionSelector GetOptionSelector(ComboBox comboBox)
@@ -1960,7 +2047,7 @@ public sealed class NanoBanana2PanelViewTests : AnimatedGalleryControlTestBase
         return popup;
     }
 
-    private static void AssertContainedByPanel(Control control, Border panel)
+    private static void AssertContainedByPanel(Control control, Control panel)
     {
         Matrix transform = control.TransformToVisual(panel)
             ?? throw new InvalidOperationException("Popup control transform was not found.");

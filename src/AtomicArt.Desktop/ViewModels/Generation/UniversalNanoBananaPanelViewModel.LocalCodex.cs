@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 
 using AtomicArt.Contracts.Generation;
 using AtomicArt.Desktop.Services.Generation;
@@ -8,6 +9,11 @@ namespace AtomicArt.Desktop.ViewModels.Generation;
 
 public sealed partial class UniversalNanoBananaPanelViewModel
 {
+    public IReadOnlyList<GenerationOptionViewModel> CodexSkills { get; }
+
+    private string? SelectedCodexSkillId => _codexSkills.Find(SelectedCodexSkill?.Value)?.Id;
+
+    private readonly LocalCodexSkillCatalog _codexSkills;
     private readonly LocalCodexAppServer? _codexAppServer;
     private readonly LocalCodexSettings? _codexSettings;
     private CancellationTokenSource? _codexModelLoad;
@@ -28,6 +34,9 @@ public sealed partial class UniversalNanoBananaPanelViewModel
 
     [ObservableProperty]
     private GenerationOptionViewModel? _selectedCodexReasoningEffort;
+
+    [ObservableProperty]
+    private GenerationOptionViewModel? _selectedCodexSkill;
 
     private void EnsureCodexModelsLoaded()
     {
@@ -134,9 +143,24 @@ public sealed partial class UniversalNanoBananaPanelViewModel
 
     private LocalCodexTurnOptions? CreateCodexTurnOptions()
     {
-        return IsLocalCodexSelected && SelectedCodexTextModel is { } model
-            ? new LocalCodexTurnOptions(model.Id, model.DisplayName, SelectedCodexReasoningEffort?.Value)
+        string? skillId = SelectedCodexSkillId;
+
+        return IsLocalCodexSelected && (SelectedCodexTextModel is not null || skillId is not null)
+            ? new LocalCodexTurnOptions(SelectedCodexTextModel?.Id, SelectedCodexTextModel?.DisplayName,
+                SelectedCodexReasoningEffort?.Value, skillId)
             : null;
+    }
+
+    [RelayCommand]
+    private void ResetCodexSkill()
+    {
+        RestoreCodexSkill(LocalCodexSkill.None);
+    }
+
+    private void RestoreCodexSkill(string? skillId)
+    {
+        string value = _codexSkills.Find(skillId)?.Id ?? LocalCodexSkill.None;
+        SelectedCodexSkill = CodexSkills.Single(skill => skill.Value == value);
     }
 
     private void RestoreCodexSelection(string? modelId, string? effort)
@@ -148,6 +172,8 @@ public sealed partial class UniversalNanoBananaPanelViewModel
 
     private void ApplyCodexPreset(GenerationRequestSettings? settings)
     {
+        RestoreCodexSkill(settings?.GetString(LocalCodexSkill.ParameterName));
+
         if (settings?.CodexTextModelId is not { } modelId)
         {
             return;
@@ -195,5 +221,10 @@ public sealed partial class UniversalNanoBananaPanelViewModel
             _savedCodexEffort = value == GetDefaultCodexReasoningEffort() ? null : value.Value;
             SchedulePanelStateSave(nameof(OnSelectedCodexReasoningEffortChanged));
         }
+    }
+
+    partial void OnSelectedCodexSkillChanged(GenerationOptionViewModel? value)
+    {
+        SchedulePanelStateSave(nameof(OnSelectedCodexSkillChanged));
     }
 }

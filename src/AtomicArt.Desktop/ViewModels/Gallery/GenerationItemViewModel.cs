@@ -247,13 +247,7 @@ public sealed partial class GenerationItemViewModel :
         CorrelationId = null;
         GenerationOrdinal = null;
 
-        if (SupportsChat && chatResult is not null)
-        {
-            ChatHistory = BuildChatHistory(chatResult.Image);
-            ChatId = ChatHistory.Id;
-            ChatReferenceHashes = ChatHistory.ReferenceHashes;
-        }
-
+        UpdateChatHistory(chatResult);
         RefreshComputedState();
     }
 
@@ -271,6 +265,7 @@ public sealed partial class GenerationItemViewModel :
         StatusKind = GenerationItemStatus.Failed;
         ImagePath = null;
         ThumbnailPath = null;
+        UpdateChatHistory(chatResult);
         RefreshComputedState();
     }
 
@@ -387,7 +382,7 @@ public sealed partial class GenerationItemViewModel :
         GenerationChatMessage prompt = new(false, Prompt, CreatedAtUtc, References ?? Array.Empty<GenerationReference>());
         GenerationChatMessage reply = new(true, ChatResult?.Text ?? string.Empty,
             CompletedAtUtc ?? CreatedAtUtc, image is null ? Array.Empty<GenerationReference>() : new GenerationReference[] { image },
-            IsFailed, ChatResult?.ImageGeneration) { SourceCardId = Id };
+            IsFailed, ChatResult?.ImageGeneration) { SourceCardId = Id, ToolEvents = ChatResult?.ToolEvents };
 
         return new GenerationChatHistory((ChatHistory?.Messages ?? Array.Empty<GenerationChatMessage>())
             .Concat(new GenerationChatMessage[] { prompt, reply }).ToArray(), includesCardTurn: true);
@@ -408,7 +403,8 @@ public sealed partial class GenerationItemViewModel :
             ChatResult = new GenerationChatResult(reply.Text, reply.Images.FirstOrDefault())
             {
                 IsTextReply = reply.Images.Count == 0 && !reply.Failed,
-                ImageGeneration = reply.ImageGeneration
+                ImageGeneration = reply.ImageGeneration,
+                ToolEvents = reply.ToolEvents
             }
         };
     }
@@ -424,6 +420,16 @@ public sealed partial class GenerationItemViewModel :
         {
             ChatResult = reply with { Text = text };
             OnPropertyChanged(nameof(TextReplyPreview));
+        }
+    }
+
+    private void UpdateChatHistory(GenerationChatResult? result)
+    {
+        if (SupportsChat && result is not null)
+        {
+            ChatHistory = BuildChatHistory(result.Image);
+            ChatId = ChatHistory.Id;
+            ChatReferenceHashes = ChatHistory.ReferenceHashes;
         }
     }
 

@@ -8,4 +8,6 @@ public sealed record GenerationChatResult(string Text, GenerationReference? Imag
     public bool IsTextReply { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public GenerationChatImageCall? ImageGeneration { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<GenerationChatToolEvent>? ToolEvents { get; init; }
 }

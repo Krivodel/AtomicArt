@@ -5,6 +5,7 @@ using Moq;
 using Xunit;
 
 using AtomicArt.Contracts.Generation;
+using AtomicArt.Desktop.Services;
 using AtomicArt.Desktop.Services.Generation;
 using AtomicArt.Desktop.Services.Generation.LocalCodex;
 using AtomicArt.Desktop.Tests.Services.Gallery.Thumbnails;
@@ -16,6 +17,124 @@ namespace AtomicArt.Desktop.Tests.Services.Generation.LocalCodex;
 public sealed class LocalCodexInputPreparationTests
 {
     private static readonly DateTime TimestampUtc = new(2026, 11, 24, 12, 0, 0, DateTimeKind.Utc);
+
+    [Fact]
+    public async Task PrepareAsync_WithRestoredSkillReferenceReads_PreservesFullResultsInTheirOriginalMessages()
+    {
+        string firstText = "# Prompting\r\nСохранённый текст: \"свет\", `reference`, <example>.\r\n" + new string('x', 8192);
+        const string SecondText = "# Editing\nUse the previously generated image.\n";
+        GenerationChatToolEvent firstCall = CreateSkillReferenceCall("read-1", "references/prompting.md", true, firstText);
+        GenerationChatToolEvent secondCall = CreateSkillReferenceCall("read-2", "references/sample-prompts.md", true, SecondText);
+        GenerationReference image = new("generated-image", "result.png", GenerationImageContentTypes.Png);
+        string imagePath = Path.GetFullPath(image.FileName);
+        Mock<IGenerationReferenceStore> references = CreateReferences();
+        references.Setup(value => value.GetExistingFilePathAsync(image, It.IsAny<CancellationToken>())).ReturnsAsync(imagePath);
+        GenerationChatHistory history = new(new GenerationChatMessage[]
+        {
+            new GenerationChatMessage(false, "Создай картинку", TimestampUtc, Array.Empty<GenerationReference>())
+            {
+                ToolEvents = new GenerationChatToolEvent[] { firstCall }
+            },
+            new GenerationChatMessage(true, "Готово", TimestampUtc, new GenerationReference[] { image },
+                ImageGeneration: new GenerationChatImageCall(image.Hash, "Original image prompt", false, "generation-1"))
+            {
+                ToolEvents = new GenerationChatToolEvent[] { firstCall with { Method = "item/started" }, firstCall }
+            },
+            new GenerationChatMessage(false, "Как лучше поправить свет?", TimestampUtc, Array.Empty<GenerationReference>()),
+            new GenerationChatMessage(true, "Изменить освещение", TimestampUtc, Array.Empty<GenerationReference>())
+            {
+                ToolEvents = new GenerationChatToolEvent[] { secondCall }
+            }
+        });
+        JsonSerializerOptions options = JsonFileSerializerOptions.Create();
+        GenerationChatHistory restored = JsonSerializer.Deserialize<GenerationChatHistory>(JsonSerializer.Serialize(history, options), options)
+            ?? throw new InvalidOperationException("The chat history must deserialize.");
+        ImageGenerationRequestDto request = CreateRequest();
+        using LocalCodexInputPreparation preparation = new(
+            references.Object, GenerationImageFormatRegistryTestFactory.Create(), TestLocalizationTextProvider.Default);
+
+        await preparation.PrepareAsync(request, restored, CancellationToken.None);
+
+        JsonElement inputs = JsonSerializer.SerializeToElement(preparation.Inputs);
+        inputs.GetArrayLength().Should().Be(6);
+        using JsonDocument user = JsonDocument.Parse(inputs[0].GetProperty("text").GetString() ?? string.Empty);
+        user.RootElement.TryGetProperty("toolCalls", out _).Should().BeFalse();
+        using JsonDocument first = JsonDocument.Parse(inputs[1].GetProperty("text").GetString() ?? string.Empty);
+        JsonElement firstCalls = first.RootElement.GetProperty("toolCalls");
+        firstCalls.GetArrayLength().Should().Be(1);
+        firstCalls[0].GetProperty("arguments").GetProperty("path").GetString().Should().Be("references/prompting.md");
+        firstCalls[0].GetProperty("contentItems")[0].GetProperty("text").GetString().Should().Be(firstText);
+        first.RootElement.GetProperty("imageGeneration").GetProperty("generationId").GetString().Should().Be("generation-1");
+        first.RootElement.GetProperty("imageGeneration").GetProperty("outputImageIndex").GetInt32().Should().Be(0);
+        inputs[2].GetProperty("type").GetString().Should().Be("localImage");
+        inputs[2].GetProperty("path").GetString().Should().Be(imagePath);
+        using JsonDocument second = JsonDocument.Parse(inputs[4].GetProperty("text").GetString() ?? string.Empty);
+        JsonElement secondCalls = second.RootElement.GetProperty("toolCalls");
+        secondCalls.GetArrayLength().Should().Be(1);
+        secondCalls[0].GetProperty("arguments").GetProperty("path").GetString().Should().Be("references/sample-prompts.md");
+        secondCalls[0].GetProperty("contentItems")[0].GetProperty("text").GetString().Should().Be(SecondText);
+        using JsonDocument current = JsonDocument.Parse(inputs[5].GetProperty("text").GetString() ?? string.Empty);
+        current.RootElement.GetProperty("role").GetString().Should().Be("user");
+        current.RootElement.GetProperty("text").GetString().Should().Be(request.Prompt);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PrepareAsync_WithCompletedSkillReferenceCall_PreservesTheRecordedOutcome(bool success)
+    {
+        string content = success ? "# Stored reference" : "The skill reference document could not be read.";
+        GenerationChatToolEvent call = CreateSkillReferenceCall("read-1", "references/prompting.md", success, content);
+        GenerationChatHistory history = new(new GenerationChatMessage[]
+        {
+            new GenerationChatMessage(true, "Previous reply", TimestampUtc, Array.Empty<GenerationReference>())
+            {
+                ToolEvents = new GenerationChatToolEvent[] { call }
+            }
+        });
+        Mock<IGenerationReferenceStore> references = CreateReferences();
+        using LocalCodexInputPreparation preparation = new(
+            references.Object, GenerationImageFormatRegistryTestFactory.Create(), TestLocalizationTextProvider.Default);
+
+        await preparation.PrepareAsync(CreateRequest(), history, CancellationToken.None);
+
+        JsonElement inputs = JsonSerializer.SerializeToElement(preparation.Inputs);
+        using JsonDocument entry = JsonDocument.Parse(inputs[0].GetProperty("text").GetString() ?? string.Empty);
+        JsonElement calls = entry.RootElement.GetProperty("toolCalls");
+        calls.GetArrayLength().Should().Be(1);
+        calls[0].GetProperty("success").GetBoolean().Should().Be(success);
+        calls[0].GetProperty("contentItems")[0].GetProperty("text").GetString().Should().Be(content);
+    }
+
+    [Theory]
+    [InlineData("item/started", """{"item":{"type":"dynamicToolCall","tool":"atomic_read_skill_reference"}}""")]
+    [InlineData("item/completed", """{"item":{"type":"dynamicToolCall","tool":"another_tool"}}""")]
+    [InlineData("item/completed", """{"item":{"type":"imageGeneration","result":"Image bytes"}}""")]
+    [InlineData("item/completed", """{"item":null}""")]
+    [InlineData("item/completed", "{}")]
+    [InlineData("item/completed", "null")]
+    [InlineData("item/completed", "[]")]
+    public async Task PrepareAsync_WithUnfinishedOrUnrelatedToolEvents_OmitsToolCalls(string method, string parameters)
+    {
+        using JsonDocument data = JsonDocument.Parse(parameters);
+        GenerationChatHistory history = new(new GenerationChatMessage[]
+        {
+            new GenerationChatMessage(true, "Previous reply", TimestampUtc, Array.Empty<GenerationReference>())
+            {
+                ToolEvents = new GenerationChatToolEvent[] { new GenerationChatToolEvent(method, TimestampUtc, data.RootElement.Clone()) }
+            }
+        });
+        Mock<IGenerationReferenceStore> references = CreateReferences();
+        using LocalCodexInputPreparation preparation = new(
+            references.Object, GenerationImageFormatRegistryTestFactory.Create(), TestLocalizationTextProvider.Default);
+
+        await preparation.PrepareAsync(CreateRequest(), history, CancellationToken.None);
+
+        JsonElement inputs = JsonSerializer.SerializeToElement(preparation.Inputs);
+        using JsonDocument entry = JsonDocument.Parse(inputs[0].GetProperty("text").GetString() ?? string.Empty);
+        entry.RootElement.GetProperty("text").GetString().Should().Be("Previous reply");
+        entry.RootElement.TryGetProperty("toolCalls", out _).Should().BeFalse();
+    }
 
     [Fact]
     public async Task PrepareAsync_WithRepeatedHistoryAndParallelRequests_ReusesOneFileWithoutReadingImageBytes()
@@ -45,6 +164,13 @@ public sealed class LocalCodexInputPreparationTests
                 new GenerationChatMessage(false, "Reference", TimestampUtc, new GenerationReference[] { reference }),
                 new GenerationChatMessage(true, "Previous result", TimestampUtc, new GenerationReference[] { reference },
                     ImageGeneration: new GenerationChatImageCall(reference.Hash, "Озеро.\nЗакат.", false, "g1"))
+                {
+                    ToolEvents = new GenerationChatToolEvent[]
+                    {
+                        new GenerationChatToolEvent("item/completed", TimestampUtc,
+                            JsonSerializer.SerializeToElement(new { item = new { type = "commandExecution", aggregatedOutput = "Recorded tool output" } }))
+                    }
+                }
             });
             ImageGenerationRequestDto request = new(LocalCodexImageModel.Id, "Continue", GenerationAspectRatios.Auto,
                 LocalCodexImageModel.Automatic, LocalCodexImageModel.Option.Temperature.Default, 1,
@@ -63,6 +189,7 @@ public sealed class LocalCodexInputPreparationTests
             File.GetLastWriteTimeUtc(path).Should().Be(TimestampUtc);
             Directory.GetFiles(GenerationReferenceStoreTests.GetHistoryDirectory(root)).Should().ContainSingle();
             JsonElement inputs = JsonSerializer.SerializeToElement(second.Inputs);
+            inputs.GetRawText().Should().NotContain("Recorded tool output").And.NotContain("toolEvents");
             using JsonDocument entry = JsonDocument.Parse(inputs[2].GetProperty("text").GetString() ?? string.Empty);
             JsonElement tool = entry.RootElement.GetProperty("imageGeneration");
             tool.GetProperty("revisedPrompt").GetString().Should().Be("Озеро.\nЗакат.");
@@ -79,5 +206,40 @@ public sealed class LocalCodexInputPreparationTests
         {
             TestDirectories.DeleteIfExists(root);
         }
+    }
+
+    private static ImageGenerationRequestDto CreateRequest()
+    {
+        return new ImageGenerationRequestDto(LocalCodexImageModel.Id, "Continue", GenerationAspectRatios.Auto,
+            LocalCodexImageModel.Automatic, LocalCodexImageModel.Option.Temperature.Default, 1, Array.Empty<AttachedImageDto>());
+    }
+
+    private static Mock<IGenerationReferenceStore> CreateReferences()
+    {
+        Mock<IGenerationReferenceStore> references = new(MockBehavior.Strict);
+        references.Setup(value => value.RetainReadPathsAsync(It.IsAny<Guid>(), It.IsAny<IEnumerable<GenerationReference>>(), It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+        references.Setup(value => value.SaveAsync(It.IsAny<Guid>(), It.IsAny<IReadOnlyList<AttachedImageDto>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<GenerationReference>());
+        references.Setup(value => value.Release(It.IsAny<Guid>()));
+
+        return references;
+    }
+
+    private static GenerationChatToolEvent CreateSkillReferenceCall(string id, string path, bool success, string text)
+    {
+        return new GenerationChatToolEvent("item/completed", TimestampUtc, JsonSerializer.SerializeToElement(new
+        {
+            item = new
+            {
+                type = "dynamicToolCall",
+                id,
+                tool = LocalCodexSkillReferenceTool.Name,
+                arguments = new { path },
+                status = "completed",
+                success,
+                contentItems = new[] { new { type = "inputText", text } }
+            }
+        }));
     }
 }

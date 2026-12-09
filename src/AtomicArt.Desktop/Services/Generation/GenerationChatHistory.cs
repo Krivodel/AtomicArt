@@ -17,7 +17,13 @@ public sealed record GenerationChatHistory
 
         Messages = Array.AsReadOnly(messages.Select(message => message with
         {
-            Images = Array.AsReadOnly(message.Images.ToArray())
+            Images = Array.AsReadOnly(message.Images.ToArray()),
+            ToolEvents = message.ToolEvents is { } events
+                ? Array.AsReadOnly(events.Select(toolEvent => toolEvent with
+                {
+                    Parameters = toolEvent.Parameters.Clone()
+                }).ToArray())
+                : null
         }).ToArray());
         IncludesCardTurn = includesCardTurn;
         ReferenceHashes = Array.AsReadOnly(Messages.SelectMany(message => message.Images).Select(image => image.Hash)

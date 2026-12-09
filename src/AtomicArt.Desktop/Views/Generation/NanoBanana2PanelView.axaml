@@ -49,40 +49,19 @@
                     </ComboBox.ItemTemplate>
                 </ComboBox>
 
-                <StackPanel Grid.Column="2"
-                            IsVisible="{Binding IsLocalCodexSelected}"
-                            Orientation="Horizontal"
-                            Spacing="8">
-                    <ComboBox MinWidth="{StaticResource GenerationOptionComboMinWidth}"
-                              AutomationProperties.Name="{i18n:I18n {x:Static resources:GenerationUiLocalizationKeys+Thinking.TextModel}}"
-                              PlaceholderText="{i18n:I18n {x:Static resources:GenerationUiLocalizationKeys+Thinking.TextModel}}"
-                              ItemsSource="{Binding CodexTextModels}"
-                              SelectedItem="{Binding SelectedCodexTextModel}">
-                        <ComboBox.ItemTemplate>
-                            <DataTemplate x:DataType="codex:LocalCodexTextModel">
-                                <TextBlock Text="{Binding DisplayName}" />
-                            </DataTemplate>
-                        </ComboBox.ItemTemplate>
-                    </ComboBox>
-                    <controls:GenerationOptionSelector x:Name="CodexReasoningSelector"
-                                                       ResetButtonName="{i18n:I18n {x:Static resources:GenerationUiLocalizationKeys+Thinking.Label}}"
-                                                       ResetIcon="{StaticResource AppBrainIcon}"
-                                                       ResetCommand="{Binding ResetThinkingLevelCommand}">
-                        <controls:GenerationOptionSelector.Selector>
-                            <ComboBox MinWidth="{StaticResource GenerationOptionComboMinWidth}"
-                                      AutomationProperties.Name="{i18n:I18n {x:Static resources:GenerationUiLocalizationKeys+Thinking.Label}}"
-                                      PlaceholderText="{i18n:I18n {x:Static resources:GenerationUiLocalizationKeys+Thinking.Label}}"
-                                      ItemsSource="{Binding CodexReasoningEfforts}"
-                                      SelectedItem="{Binding SelectedCodexReasoningEffort}">
-                                <ComboBox.ItemTemplate>
-                                    <DataTemplate x:DataType="generation:GenerationOptionViewModel">
-                                        <TextBlock Text="{Binding DisplayName}" />
-                                    </DataTemplate>
-                                </ComboBox.ItemTemplate>
-                            </ComboBox>
-                        </controls:GenerationOptionSelector.Selector>
-                    </controls:GenerationOptionSelector>
-                </StackPanel>
+                <ComboBox Grid.Column="2"
+                          MinWidth="{StaticResource GenerationOptionComboMinWidth}"
+                          IsVisible="{Binding IsLocalCodexSelected}"
+                          AutomationProperties.Name="{i18n:I18n {x:Static resources:GenerationUiLocalizationKeys+Thinking.TextModel}}"
+                          PlaceholderText="{i18n:I18n {x:Static resources:GenerationUiLocalizationKeys+Thinking.TextModel}}"
+                          ItemsSource="{Binding CodexTextModels}"
+                          SelectedItem="{Binding SelectedCodexTextModel}">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="codex:LocalCodexTextModel">
+                            <TextBlock Text="{Binding DisplayName}" />
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
 
                 <ComboBox x:Name="ResolutionComboBox"
                           Grid.Column="2"
@@ -95,7 +74,7 @@
                 <Grid x:Name="GenerationOptionsSlot"
                       Grid.Column="3"
                       Margin="{StaticResource GenerationAdvancedOptionsMargin}"
-                      IsVisible="{Binding !IsLocalCodexSelected}"
+                      IsVisible="{Binding SupportsGenerationOptions}"
                       ClipToBounds="True">
                     <Border x:Name="GenerationSettingsButtonHost"
                             HorizontalAlignment="Left"
@@ -222,6 +201,43 @@
                                                 <ComboBox.ItemTemplate>
                                                     <DataTemplate x:DataType="contracts:GenerationModelThinkingLevelMetadataDto">
                                                         <TextBlock Text="{i18n:I18n {Binding LocalizationKey}}" />
+                                                    </DataTemplate>
+                                                </ComboBox.ItemTemplate>
+                                            </ComboBox>
+                                        </controls:GenerationOptionSelector.Selector>
+                                    </controls:GenerationOptionSelector>
+                                    <controls:GenerationOptionSelector x:Name="CodexReasoningSelector"
+                                                                       IsVisible="{Binding IsLocalCodexSelected}"
+                                                                       ResetButtonName="{i18n:I18n {x:Static resources:GenerationUiLocalizationKeys+Thinking.Label}}"
+                                                                       ResetIcon="{StaticResource AppBrainIcon}"
+                                                                       ResetCommand="{Binding ResetThinkingLevelCommand}">
+                                        <controls:GenerationOptionSelector.Selector>
+                                            <ComboBox MinWidth="{StaticResource GenerationOptionComboMinWidth}"
+                                                      AutomationProperties.Name="{i18n:I18n {x:Static resources:GenerationUiLocalizationKeys+Thinking.Label}}"
+                                                      PlaceholderText="{i18n:I18n {x:Static resources:GenerationUiLocalizationKeys+Thinking.Label}}"
+                                                      ItemsSource="{Binding CodexReasoningEfforts}"
+                                                      SelectedItem="{Binding SelectedCodexReasoningEffort}">
+                                                <ComboBox.ItemTemplate>
+                                                    <DataTemplate x:DataType="generation:GenerationOptionViewModel">
+                                                        <TextBlock Text="{Binding DisplayName}" />
+                                                    </DataTemplate>
+                                                </ComboBox.ItemTemplate>
+                                            </ComboBox>
+                                        </controls:GenerationOptionSelector.Selector>
+                                    </controls:GenerationOptionSelector>
+                                    <controls:GenerationOptionSelector x:Name="CodexSkillSelector"
+                                                                       IsVisible="{Binding IsLocalCodexSelected}"
+                                                                       ResetButtonName="{i18n:I18n {x:Static resources:GenerationUiLocalizationKeys+Skill.Label}}"
+                                                                       ResetIcon="{StaticResource AppSkillIcon}"
+                                                                       ResetCommand="{Binding ResetCodexSkillCommand}">
+                                        <controls:GenerationOptionSelector.Selector>
+                                            <ComboBox MinWidth="{StaticResource GenerationOptionComboMinWidth}"
+                                                      AutomationProperties.Name="{i18n:I18n {x:Static resources:GenerationUiLocalizationKeys+Skill.Label}}"
+                                                      ItemsSource="{Binding CodexSkills}"
+                                                      SelectedItem="{Binding SelectedCodexSkill}">
+                                                <ComboBox.ItemTemplate>
+                                                    <DataTemplate x:DataType="generation:GenerationOptionViewModel">
+                                                        <TextBlock Text="{Binding DisplayName}" />
                                                     </DataTemplate>
                                                 </ComboBox.ItemTemplate>
                                             </ComboBox>

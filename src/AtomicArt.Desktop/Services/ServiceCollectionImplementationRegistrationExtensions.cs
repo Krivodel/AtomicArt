@@ -4,6 +4,25 @@ namespace AtomicArt.Desktop.Services;
 
 internal static class ServiceCollectionImplementationRegistrationExtensions
 {
+    internal static IServiceCollection AddSharedSingletonImplementationsByConvention(
+        this IServiceCollection services,
+        Type serviceType,
+        Type markerType,
+        Func<Type, IEnumerable<Type>> findImplementationTypes)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(serviceType);
+        ArgumentNullException.ThrowIfNull(markerType);
+        ArgumentNullException.ThrowIfNull(findImplementationTypes);
+
+        foreach (Type implementationType in findImplementationTypes(markerType))
+        {
+            services.AddSharedSingletonImplementation(serviceType, implementationType);
+        }
+
+        return services;
+    }
+
     internal static IServiceCollection AddSharedSingletonImplementation(
         this IServiceCollection services,
         Type serviceType,

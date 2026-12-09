@@ -8,6 +8,8 @@ namespace AtomicArt.Desktop.Tests.TestDoubles;
 internal sealed class TestLocalizationTextProvider : ILocalizationTextProvider
 {
     public static TestLocalizationTextProvider Default { get; } = new();
+    public static TestLocalizationTextProvider Russian { get; } = new(
+        BuiltInLocalizationCatalog.FromAssemblies(typeof(LocalizationService).Assembly).Russian.Strings);
 
     private readonly IReadOnlyDictionary<string, string> _strings;
 

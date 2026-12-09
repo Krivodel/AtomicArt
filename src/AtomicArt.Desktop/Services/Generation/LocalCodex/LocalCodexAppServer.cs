@@ -10,11 +10,15 @@ using AtomicArt.Desktop.Services.Paths;
 
 namespace AtomicArt.Desktop.Services.Generation.LocalCodex;
 
-public sealed class LocalCodexAppServer(ILogger<LocalCodexAppServer> logger)
+public sealed class LocalCodexAppServer(
+    ILogger<LocalCodexAppServer> logger, LocalCodexSkillReferenceTool referenceTool)
 {
     private const string GeneratedImagesDirectoryName = "generated_images";
 
     private static readonly TimeSpan ConnectionTimeout = TimeSpan.FromSeconds(15);
+
+    private readonly LocalCodexSkillReferenceTool _referenceTool = referenceTool
+        ?? throw new ArgumentNullException(nameof(referenceTool));
 
     public async Task CheckConnectionAsync(LocalCodexOptions options, CancellationToken ct)
     {
@@ -69,15 +73,14 @@ public sealed class LocalCodexAppServer(ILogger<LocalCodexAppServer> logger)
 
         try
         {
-            LocalCodexProtocol protocol = new(process.StandardOutput, process.StandardInput, options.SystemPrompt);
+            LocalCodexProtocol protocol = new(process.StandardOutput, process.StandardInput, _referenceTool, options.SystemPrompt);
             await protocol.InitializeAsync(ct).ConfigureAwait(false);
             return await operation(protocol, home).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not GenerationAttemptException
             && exception is IOException or JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
         {
-            throw new GenerationAttemptException(
-                "Codex App Server did not return a valid response.", GenerationClientFailureCodes.CodexUnavailable, false);
+            throw LocalCodexProtocol.CreateProtocolFailure(exception);
         }
         finally
         {

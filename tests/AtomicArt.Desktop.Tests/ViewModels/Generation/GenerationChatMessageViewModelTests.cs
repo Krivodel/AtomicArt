@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 using FluentAssertions;
 using Moq;
 using Xunit;
@@ -23,7 +25,12 @@ public sealed class GenerationChatMessageViewModelTests
         GenerationChatMessage message = new(assistant, Original,
             new DateTime(2026, 11, 24, 12, 0, 0, DateTimeKind.Utc), Array.Empty<GenerationReference>())
         {
-            SourceCardId = assistant ? Guid.Parse("11111111-1111-1111-1111-111111111111") : null
+            SourceCardId = assistant ? Guid.Parse("11111111-1111-1111-1111-111111111111") : null,
+            ToolEvents = assistant ? new GenerationChatToolEvent[]
+            {
+                new GenerationChatToolEvent("item/completed", new DateTime(2026, 11, 24, 12, 0, 0, DateTimeKind.Utc),
+                    JsonSerializer.SerializeToElement(new { item = new { type = "imageView", path = "reference.png" } }))
+            } : null
         };
         Mock<IGenerationReferenceStore> references = new();
         GenerationChatMediaService media = GenerationChatMediaServiceTestFactory.Create(
@@ -59,8 +66,40 @@ public sealed class GenerationChatMessageViewModelTests
         string expectedSaved = assistant ? Original : Original.Trim();
         saved?.Text.Should().Be(expectedSaved);
         saved?.SourceCardId.Should().Be(message.SourceCardId);
+        (saved?.ToolEvents).Should().BeEquivalentTo(message.ToolEvents);
         viewModel.DisplayText.Should().Be(expectedSaved);
         viewModel.Snapshot().Text.Should().Be(expectedSaved);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CompleteImage_WithToolEvents_AttachesThemToTheAssistantMessage(bool textReply)
+    {
+        GenerationChatToolEvent[] toolEvents =
+        [
+            new GenerationChatToolEvent("item/completed", new DateTime(2026, 11, 24, 12, 0, 0, DateTimeKind.Utc),
+                JsonSerializer.SerializeToElement(new { item = new { type = "commandExecution", command = "Read SKILL.md" } }))
+        ];
+        GenerationChatMessage message = new(true, string.Empty, new DateTime(2026, 11, 24), Array.Empty<GenerationReference>());
+        Mock<IGenerationReferenceStore> references = new();
+        GenerationChatMediaService media = GenerationChatMediaServiceTestFactory.Create(
+            references.Object, Mock.Of<IAtomicArtDataPathProvider>());
+        using GenerationChatMessageViewModel viewModel = new(message, media, references.Object,
+            new NanoBanana2PanelTextFormatter(TestLocalizationTextProvider.Default), Mock.Of<ITextClipboardService>(),
+            (_, _, _) => Task.CompletedTask, new TestViewModelErrorHandler(), Mock.Of<IDialogService>());
+        Guid runId = Guid.Parse("11111111-1111-1111-1111-111111111111");
+        viewModel.AddPendingImage(runId);
+        GenerationChatResult reply = new("Reply", textReply ? null : new GenerationReference("hash", "image.png", "image/png"))
+        {
+            IsTextReply = textReply,
+            ToolEvents = toolEvents
+        };
+
+        viewModel.CompleteImage(runId, reply);
+
+        viewModel.Snapshot().ToolEvents.Should().Equal(toolEvents);
+        viewModel.Snapshot().Text.Should().Be("Reply");
     }
 
     [Fact]

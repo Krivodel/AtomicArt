@@ -49,7 +49,7 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
     public bool UsesGptImageQuality => string.Equals(
         SelectedModel?.Provider, GenerationProviderIds.OpenRouter, StringComparison.Ordinal)
         && IsGptImageModel(SelectedModel?.ProviderModelId);
-    public bool SupportsGenerationOptions => SupportsTemperature || SupportsQuality || SupportsComplexity;
+    public bool SupportsGenerationOptions => IsLocalCodexSelected || SupportsTemperature || SupportsQuality || SupportsComplexity;
     public IReadOnlyList<GenerationModelThinkingLevelMetadataDto> ThinkingLevels =>
         SelectedModel?.Thinking?.Levels ?? [];
     public bool SupportsThinkingLevel => SelectedModel?.Thinking is not null;
@@ -209,6 +209,7 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
         ILocalizationTextProvider textProvider,
         NanoBanana2PanelTextFormatter textFormatter,
         StateWritePolicy stateWritePolicy,
+        LocalCodexSkillCatalog codexSkills,
         ProviderCredentialResolver? providerCredentialResolver = null,
         LocalCodexAppServer? codexAppServer = null,
         LocalCodexSettings? codexSettings = null)
@@ -231,6 +232,7 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
         ArgumentNullException.ThrowIfNull(textProvider);
         ArgumentNullException.ThrowIfNull(textFormatter);
         ArgumentNullException.ThrowIfNull(stateWritePolicy);
+        ArgumentNullException.ThrowIfNull(codexSkills);
 
         _generationModelCatalogApiClient = generationModelCatalogApiClient;
         _imageModelOptionCatalog = imageModelOptionCatalog;
@@ -260,6 +262,11 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
         _promptTextSizeController = promptTextSizeController;
         _errorHandler = errorHandler;
         _textProvider = textProvider;
+        _codexSkills = codexSkills;
+        GenerationOptionViewModel noSkill = new(LocalCodexSkill.None, GenerationUiLocalizationKeys.Skill.None, textProvider);
+        CodexSkills = new[] { noSkill }.Concat(_codexSkills.Skills.Select(skill =>
+            new GenerationOptionViewModel(skill.Id, skill.LocalizationKey, textProvider))).ToArray();
+        _selectedCodexSkill = noSkill;
         _textFormatter = textFormatter;
         _promptStateSaveDelay = stateWritePolicy.DeferredWriteDelay;
         Quote.PropertyChanged += OnQuoteChanged;
@@ -384,7 +391,8 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
             option.RefreshLocalization();
         }
 
-        foreach (GenerationOptionViewModel option in QualityLevels.Concat(ComplexityLevels).Concat(CodexReasoningEfforts))
+        foreach (GenerationOptionViewModel option in QualityLevels.Concat(ComplexityLevels)
+            .Concat(CodexReasoningEfforts).Concat(CodexSkills))
         {
             option.RefreshLocalization();
         }
@@ -1302,6 +1310,7 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
         {
             _rememberedThinkingLevelValue = state.ThinkingLevel;
             RestoreCodexSelection(state.CodexTextModelId, state.CodexReasoningEffort);
+            RestoreCodexSkill(state.CodexSkillId);
             SelectedModel = selectedModel;
             SelectedQuality = ResolveQuality(state.Quality);
             SelectedComplexity = ResolveComplexity(state.Complexity);
@@ -1435,6 +1444,7 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
                 ?? _rememberedThinkingLevelValue,
             CodexTextModelId = _savedCodexModelId,
             CodexReasoningEffort = _savedCodexEffort,
+            CodexSkillId = SelectedCodexSkillId,
             GenerationCount = GenerationCount,
             Prompt = Prompt,
             Attachments = _attachmentsViewModel.GetAttachmentStates()
