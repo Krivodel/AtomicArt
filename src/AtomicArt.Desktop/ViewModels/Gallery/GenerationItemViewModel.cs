@@ -382,7 +382,7 @@ public sealed partial class GenerationItemViewModel :
         GenerationChatMessage prompt = new(false, Prompt, CreatedAtUtc, References ?? Array.Empty<GenerationReference>());
         GenerationChatMessage reply = new(true, ChatResult?.Text ?? string.Empty,
             CompletedAtUtc ?? CreatedAtUtc, image is null ? Array.Empty<GenerationReference>() : new GenerationReference[] { image },
-            IsFailed, ChatResult?.ImageGeneration) { SourceCardId = Id, ToolEvents = ChatResult?.ToolEvents };
+            IsFailed, ChatResult?.ImageGeneration) { SourceCardId = Id, ToolEvents = ChatResult?.ToolEvents, Skill = ChatResult?.Skill };
 
         return new GenerationChatHistory((ChatHistory?.Messages ?? Array.Empty<GenerationChatMessage>())
             .Concat(new GenerationChatMessage[] { prompt, reply }).ToArray(), includesCardTurn: true);
@@ -404,7 +404,8 @@ public sealed partial class GenerationItemViewModel :
             {
                 IsTextReply = reply.Images.Count == 0 && !reply.Failed,
                 ImageGeneration = reply.ImageGeneration,
-                ToolEvents = reply.ToolEvents
+                ToolEvents = reply.ToolEvents,
+                Skill = reply.Skill
             }
         };
     }

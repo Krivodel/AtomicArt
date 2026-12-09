@@ -4,6 +4,7 @@ using System.Text.Json;
 using FluentAssertions;
 using Xunit;
 
+using AtomicArt.Desktop.Services.Generation;
 using AtomicArt.Desktop.Services.Generation.LocalCodex;
 using AtomicArt.Desktop.Tests.TestDoubles;
 using AtomicArt.Tests.Common;
@@ -116,8 +117,8 @@ public sealed class LocalCodexSkillReferenceToolTests
 
     [Theory]
     [InlineData(0, true)]
-    [InlineData(LocalCodexSkillReferenceTool.MaximumReferenceBytes, true)]
-    [InlineData(LocalCodexSkillReferenceTool.MaximumReferenceBytes + 1, false)]
+    [InlineData(LocalCodexSkillReferenceTool.MaximumDocumentBytes, true)]
+    [InlineData(LocalCodexSkillReferenceTool.MaximumDocumentBytes + 1, false)]
     public async Task TryHandleAsync_WithDocumentSize_EnforcesByteLimitWithoutTruncation(int bytes, bool expectedSuccess)
     {
         using TemporaryDirectory directory = new(typeof(LocalCodexSkillReferenceToolTests), nameof(TryHandleAsync_WithDocumentSize_EnforcesByteLimitWithoutTruncation));
@@ -141,6 +142,28 @@ public sealed class LocalCodexSkillReferenceToolTests
         JsonElement response = await ReadAsync(directory.DirectoryPath, JsonSerializer.SerializeToElement(new { path = "references/missing.md" }));
 
         response.GetProperty("success").GetBoolean().Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  \r\n")]
+    public async Task ReadSkillAsync_WithMissingOrEmptyDocument_ReportsUnavailableSkill(string? text)
+    {
+        using TemporaryDirectory directory = new(typeof(LocalCodexSkillReferenceToolTests), nameof(ReadSkillAsync_WithMissingOrEmptyDocument_ReportsUnavailableSkill));
+        string path = Path.Combine(directory.DirectoryPath, "SKILL.md");
+
+        if (text is not null)
+        {
+            await File.WriteAllTextAsync(path, text);
+        }
+
+        LocalCodexSkillReferenceTool tool = LocalCodexTestFactory.CreateReferenceTool();
+
+        Func<Task> read = () => tool.ReadSkillAsync("test-skill", path, CancellationToken.None);
+
+        (await read.Should().ThrowAsync<GenerationAttemptException>()).Which.SafeErrorCode.Should()
+            .Be(GenerationClientFailureCodes.CodexSkillUnavailable);
     }
 
     [Fact]

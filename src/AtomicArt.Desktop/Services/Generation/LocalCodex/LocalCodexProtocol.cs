@@ -86,42 +86,41 @@ internal sealed class LocalCodexProtocol(
     }
 
     public async Task<LocalCodexTurnResult> GenerateAsync(
-        string workspace, IReadOnlyList<object> inputs, LocalCodexTurnOptions? options, CancellationToken ct)
+        string workspace, IReadOnlyList<object> inputs, LocalCodexTurnOptions? options, CancellationToken ct,
+        GenerationChatHistory? history = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(workspace);
         ArgumentNullException.ThrowIfNull(inputs);
-        LocalCodexToolEventRecorder toolEvents = new();
+        LocalCodexTurnRecorder recorder = new();
 
         try
         {
-            return await GenerateCoreAsync(workspace, inputs, options, toolEvents, ct).ConfigureAwait(false);
+            return await GenerateCoreAsync(workspace, inputs, options, recorder, history, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException ex)
         {
-            if (toolEvents.CreateSnapshot() is not { } events)
+            if (recorder.CreateResult() is not { } result)
             {
                 throw;
             }
 
-            throw new LocalCodexTurnCanceledException(ex, new GenerationChatResult(string.Empty, null) { ToolEvents = events });
+            throw new LocalCodexTurnCanceledException(ex, result);
         }
         catch (GenerationAttemptException ex)
         {
-            if (toolEvents.CreateSnapshot() is not { } events)
+            if (recorder.CreateResult(ex.ChatResult) is not { } result)
             {
                 throw;
             }
 
             throw new GenerationAttemptException(ex.Message, ex.SafeErrorCode, ex.Retryable, ex)
             {
-                ChatResult = (ex.ChatResult ?? new GenerationChatResult(string.Empty, null)) with { ToolEvents = events }
+                ChatResult = result
             };
         }
         catch (Exception ex) when (ex is IOException or JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
         {
-            throw CreateProtocolFailure(ex, toolEvents.CreateSnapshot() is { } events
-                    ? new GenerationChatResult(string.Empty, null) { ToolEvents = events }
-                    : null);
+            throw CreateProtocolFailure(ex, recorder.CreateResult());
         }
     }
 
@@ -160,7 +159,7 @@ internal sealed class LocalCodexProtocol(
 
     private async Task<LocalCodexTurnResult> GenerateCoreAsync(
         string workspace, IReadOnlyList<object> inputs, LocalCodexTurnOptions? options,
-        LocalCodexToolEventRecorder toolEvents, CancellationToken ct)
+        LocalCodexTurnRecorder recorder, GenerationChatHistory? history, CancellationToken ct)
     {
         const string DefaultInstructions = """
             By default, create or edit an image, even if the description is short or ambiguous. Use the built-in image generator once per request. Use the supplied references and conversation context.
@@ -200,7 +199,19 @@ internal sealed class LocalCodexProtocol(
 
         if (options?.SkillId is { } skillId)
         {
-            (turnInputs, skillPath) = await CreateSkillInputsAsync(workspace, inputs, skillId, ct).ConfigureAwait(false);
+            skillPath = await ResolveSkillPathAsync(workspace, skillId, ct).ConfigureAwait(false);
+
+            if (history?.Messages.Any(message => message.Skill?.Id == skillId) != true)
+            {
+                recorder.Skill = await _referenceTool.ReadSkillAsync(skillId, skillPath, ct).ConfigureAwait(false);
+                List<object> skillInputs =
+                [
+                    new { type = "text", text = $"${skillId}" },
+                    new { type = "skill", name = skillId, path = skillPath }
+                ];
+                skillInputs.AddRange(inputs);
+                turnInputs = skillInputs;
+            }
         }
 
         string? turnId = null;
@@ -242,7 +253,7 @@ internal sealed class LocalCodexProtocol(
             if (notificationMethod is not null
                 && GetOptionalString(parameters, "turnId") == turnId)
             {
-                toolEvents.Record(notificationMethod, parameters);
+                recorder.Record(notificationMethod, parameters);
             }
 
             switch (notificationMethod)
@@ -286,7 +297,8 @@ internal sealed class LocalCodexProtocol(
                     {
                         return new LocalCodexTurnResult(threadId, modelId, image, responseText)
                         {
-                            ToolEvents = toolEvents.CreateSnapshot()
+                            ToolEvents = recorder.CreateSnapshot(),
+                            Skill = recorder.Skill
                         };
                     }
 
@@ -302,8 +314,7 @@ internal sealed class LocalCodexProtocol(
         }
     }
 
-    private async Task<(IReadOnlyList<object> Inputs, string SkillPath)> CreateSkillInputsAsync(
-        string workspace, IReadOnlyList<object> inputs, string skillId, CancellationToken ct)
+    private async Task<string> ResolveSkillPathAsync(string workspace, string skillId, CancellationToken ct)
     {
         JsonElement catalog = await RequestAsync("skills/list", new { cwds = new[] { workspace } }, ct)
             .ConfigureAwait(false);
@@ -323,14 +334,7 @@ internal sealed class LocalCodexProtocol(
                     && skill.TryGetProperty("enabled", out JsonElement enabled) && enabled.ValueKind == JsonValueKind.True
                     && GetOptionalString(skill, "path") is { } path && Path.IsPathFullyQualified(path))
                 {
-                    List<object> turnInputs =
-                    [
-                        new { type = "text", text = $"${skillId}" },
-                        new { type = "skill", name = skillId, path }
-                    ];
-                    turnInputs.AddRange(inputs);
-
-                    return (turnInputs, path);
+                    return path;
                 }
             }
         }

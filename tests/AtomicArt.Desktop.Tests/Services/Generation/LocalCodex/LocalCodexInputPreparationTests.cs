@@ -19,6 +19,48 @@ public sealed class LocalCodexInputPreparationTests
     private static readonly DateTime TimestampUtc = new(2026, 11, 24, 12, 0, 0, DateTimeKind.Utc);
 
     [Fact]
+    public async Task PrepareAsync_WithPersistedSkill_PlacesOneExactCopyBeforeTheConversation()
+    {
+        GenerationChatSkill skill = new("test-skill", "# Skill\r\nСохрани исходный стиль.\n  Keep these spaces.  \n");
+        GenerationChatHistory history = new(new GenerationChatMessage[]
+        {
+            new GenerationChatMessage(false, "First request", TimestampUtc, Array.Empty<GenerationReference>()),
+            new GenerationChatMessage(true, "First reply", TimestampUtc, Array.Empty<GenerationReference>()) { Skill = skill },
+            new GenerationChatMessage(false, "Follow-up", TimestampUtc, Array.Empty<GenerationReference>()),
+            new GenerationChatMessage(true, "Second reply", TimestampUtc, Array.Empty<GenerationReference>()) { Skill = skill }
+        });
+        JsonSerializerOptions options = JsonFileSerializerOptions.Create();
+        GenerationChatHistory restored = JsonSerializer.Deserialize<GenerationChatHistory>(JsonSerializer.Serialize(history, options), options)
+            ?? throw new InvalidOperationException("The chat history must deserialize.");
+        using LocalCodexInputPreparation preparation = new(
+            CreateReferences().Object, GenerationImageFormatRegistryTestFactory.Create(), TestLocalizationTextProvider.Default);
+
+        await preparation.PrepareAsync(CreateRequest(), restored, CancellationToken.None);
+
+        JsonElement inputs = JsonSerializer.SerializeToElement(preparation.Inputs);
+        inputs.GetArrayLength().Should().Be(6);
+        using JsonDocument first = JsonDocument.Parse(inputs[0].GetProperty("text").GetString() ?? string.Empty);
+        first.RootElement.GetProperty("skill").GetProperty("name").GetString().Should().Be(skill.Id);
+        first.RootElement.GetProperty("skill").GetProperty("content").GetString().Should().Be(skill.Content);
+        JsonDocument[] messages = inputs.EnumerateArray().Skip(1)
+            .Select(input => JsonDocument.Parse(input.GetProperty("text").GetString() ?? string.Empty)).ToArray();
+
+        try
+        {
+            messages.Select(message => message.RootElement.GetProperty("text").GetString()).Should()
+                .Equal("First request", "First reply", "Follow-up", "Second reply", "Continue");
+            messages.Any(message => message.RootElement.TryGetProperty("skill", out _)).Should().BeFalse();
+        }
+        finally
+        {
+            foreach (JsonDocument message in messages)
+            {
+                message.Dispose();
+            }
+        }
+    }
+
+    [Fact]
     public async Task PrepareAsync_WithRestoredSkillReferenceReads_PreservesFullResultsInTheirOriginalMessages()
     {
         string firstText = "# Prompting\r\nСохранённый текст: \"свет\", `reference`, <example>.\r\n" + new string('x', 8192);

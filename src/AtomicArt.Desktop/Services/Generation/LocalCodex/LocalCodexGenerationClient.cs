@@ -60,9 +60,9 @@ public sealed class LocalCodexGenerationClient(
                 async (protocol, home) =>
                 {
                     LocalCodexTurnResult reply = await protocol.GenerateAsync(
-                        workspace.FullName, input.Inputs, turnOptions, timeout.Token)
+                        workspace.FullName, input.Inputs, turnOptions, timeout.Token, history)
                         .ConfigureAwait(false);
-                    recordedReply = new GenerationChatResult(reply.Text, null) { ToolEvents = reply.ToolEvents };
+                    recordedReply = new GenerationChatResult(reply.Text, null) { ToolEvents = reply.ToolEvents, Skill = reply.Skill };
                     byte[]? imageBytes = reply.Image is { } image
                         ? await ReadImageAsync(home, reply.ThreadId, image, timeout.Token).ConfigureAwait(false) : null;
 
@@ -87,7 +87,7 @@ public sealed class LocalCodexGenerationClient(
                 result = new GenerationChatResult(turn.Text, null) { IsTextReply = true };
             }
 
-            result = result with { ToolEvents = turn.ToolEvents };
+            result = result with { ToolEvents = turn.ToolEvents, Skill = turn.Skill };
 
             GenerationItemDto item = new(
                 generationId,
@@ -106,6 +106,11 @@ public sealed class LocalCodexGenerationClient(
 
             return (new GenerationBatchDto(generationId, new GenerationItemDto[] { item }), result);
         }
+        catch (OperationCanceledException ex) when (ct.IsCancellationRequested
+            && ex is not LocalCodexTurnCanceledException && recordedReply is { } reply)
+        {
+            throw new LocalCodexTurnCanceledException(ex, reply);
+        }
         catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
         {
             throw new GenerationAttemptException(
@@ -114,7 +119,7 @@ public sealed class LocalCodexGenerationClient(
                 ChatResult = (ex as LocalCodexTurnCanceledException)?.ChatResult ?? recordedReply
             };
         }
-        catch (GenerationAttemptException ex) when (recordedReply?.ToolEvents is not null && ex.ChatResult is null)
+        catch (GenerationAttemptException ex) when ((recordedReply is { ToolEvents: not null } or { Skill: not null }) && ex.ChatResult is null)
         {
             throw new GenerationAttemptException(ex.Message, ex.SafeErrorCode, ex.Retryable, ex)
             {

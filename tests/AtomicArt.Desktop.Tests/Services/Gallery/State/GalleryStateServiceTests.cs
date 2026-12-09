@@ -134,6 +134,7 @@ public sealed partial class GalleryStateServiceTests
                     new GenerationChatMessage(false, "Source prompt", CreatedAtUtc, Array.Empty<GenerationReference>()),
                     new GenerationChatMessage(true, "Edited reply", CompletedAtUtc, new GenerationReference[] { stored[1] })
                     {
+                        Skill = new GenerationChatSkill("test-skill", "# Skill\r\nСохрани стиль.\n"),
                         ToolEvents = new GenerationChatToolEvent[]
                         {
                             new GenerationChatToolEvent("item/completed", CompletedAtUtc, JsonSerializer.SerializeToElement(new

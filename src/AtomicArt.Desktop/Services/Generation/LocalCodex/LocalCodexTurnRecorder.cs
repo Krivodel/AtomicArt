@@ -2,8 +2,10 @@ using System.Text.Json;
 
 namespace AtomicArt.Desktop.Services.Generation.LocalCodex;
 
-internal sealed class LocalCodexToolEventRecorder
+internal sealed class LocalCodexTurnRecorder
 {
+    internal GenerationChatSkill? Skill { get; set; }
+
     private readonly List<GenerationChatToolEvent> _events = [];
     private readonly HashSet<string> _toolIds = new(StringComparer.Ordinal);
 
@@ -43,6 +45,20 @@ internal sealed class LocalCodexToolEventRecorder
     internal IReadOnlyList<GenerationChatToolEvent>? CreateSnapshot()
     {
         return _events.Count == 0 ? null : Array.AsReadOnly(_events.ToArray());
+    }
+
+    internal GenerationChatResult? CreateResult(GenerationChatResult? reply = null)
+    {
+        if (reply is null && _events.Count == 0 && Skill is null)
+        {
+            return null;
+        }
+
+        return (reply ?? new GenerationChatResult(string.Empty, null)) with
+        {
+            ToolEvents = CreateSnapshot() ?? reply?.ToolEvents,
+            Skill = Skill ?? reply?.Skill
+        };
     }
 
     private static JsonElement RemoveImageContent(JsonElement parameters, JsonElement item)

@@ -10,7 +10,7 @@ namespace AtomicArt.Desktop.Services.Generation.LocalCodex;
 public sealed class LocalCodexSkillReferenceTool
 {
     internal const string Name = "atomic_read_skill_reference";
-    internal const int MaximumReferenceBytes = 256 * 1024;
+    internal const int MaximumDocumentBytes = 256 * 1024;
 
     internal static string Instructions =>
         $"You may use {Name} to read the selected skill's Markdown reference documents as needed. "
@@ -19,7 +19,8 @@ public sealed class LocalCodexSkillReferenceTool
 
     private const string ReferencesDirectoryName = "references";
     private const string UnavailableMessage = "The skill reference document could not be read.";
-    private static readonly UTF8Encoding ReferenceEncoding = new(false, true);
+    private const string DocumentTooLargeMessage = "The skill reference document is too large to read.";
+    private static readonly UTF8Encoding DocumentEncoding = new(false, true);
 
     private readonly TrustedFileStreamFactory _streams;
     private readonly ILogger<LocalCodexSkillReferenceTool> _logger;
@@ -49,6 +50,30 @@ public sealed class LocalCodexSkillReferenceTool
         };
     }
 
+    internal async Task<GenerationChatSkill> ReadSkillAsync(string skillId, string skillPath, CancellationToken ct)
+    {
+        try
+        {
+            string directory = Path.GetDirectoryName(skillPath)
+                ?? throw new InvalidDataException("The selected Codex skill has no directory.");
+            string content = await ReadDocumentAsync(skillPath, directory, directory, ct).ConfigureAwait(false);
+
+            if (string.IsNullOrWhiteSpace(content))
+            {
+                throw new InvalidDataException("The selected Codex skill document is empty.");
+            }
+
+            return new GenerationChatSkill(skillId, content);
+        }
+        catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            _logger.LogWarning(exception, "Could not read the selected Codex skill document.");
+
+            throw new GenerationAttemptException(
+                "The selected Codex skill document could not be read.", GenerationClientFailureCodes.CodexSkillUnavailable, false, exception);
+        }
+    }
+
     internal async Task<JsonElement?> TryHandleAsync(
         JsonElement request, string skillPath, string threadId, string? turnId, CancellationToken ct)
     {
@@ -74,11 +99,11 @@ public sealed class LocalCodexSkillReferenceTool
         {
             return await ReadReferenceAsync(skillPath, path, ct).ConfigureAwait(false);
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
             _logger.LogWarning(exception, "Could not read the selected Codex skill reference document.");
 
-            return CreateResult(false, UnavailableMessage);
+            return CreateResult(false, exception is InvalidDataException ? DocumentTooLargeMessage : UnavailableMessage);
         }
     }
 
@@ -110,24 +135,34 @@ public sealed class LocalCodexSkillReferenceTool
             return CreateResult(false, "Only Markdown files inside the selected skill's references directory are available.");
         }
 
+        string content = await ReadDocumentAsync(fullPath, references, skillDirectory, ct).ConfigureAwait(false);
+
+        return CreateResult(true, content);
+    }
+
+    private async Task<string> ReadDocumentAsync(
+        string path, string allowedDirectory, string workingDirectory, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+
         if (!_streams.TryOpenExistingFileForRead(
-            fullPath, new[] { references }, skillDirectory, UnavailableMessage, out FileStream? stream, out _)
+            path, new[] { allowedDirectory }, workingDirectory, UnavailableMessage, out FileStream? stream, out _)
             || stream is null)
         {
-            return CreateResult(false, UnavailableMessage);
+            throw new IOException(UnavailableMessage);
         }
 
         await using (stream.ConfigureAwait(false))
         {
-            if (stream.Length > MaximumReferenceBytes)
+            if (stream.Length > MaximumDocumentBytes)
             {
-                return CreateResult(false, "The skill reference document is too large to read.");
+                throw new InvalidDataException(DocumentTooLargeMessage);
             }
 
-            byte[] content = await LimitedContentReader.ReadAsync(stream, MaximumReferenceBytes, UnavailableMessage, ct)
+            byte[] content = await LimitedContentReader.ReadAsync(stream, MaximumDocumentBytes, UnavailableMessage, ct)
                 .ConfigureAwait(false);
 
-            return CreateResult(true, ReferenceEncoding.GetString(content));
+            return DocumentEncoding.GetString(content);
         }
     }
 }

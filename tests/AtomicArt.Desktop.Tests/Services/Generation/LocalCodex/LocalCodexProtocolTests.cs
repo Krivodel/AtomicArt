@@ -21,6 +21,7 @@ public sealed class LocalCodexProtocolTests
         Reply with text alone only when explicitly asked for information, explanations, recommendations, prompts, or a text response. Use plain text without Markdown. Quote recorded image prompts verbatim only when explicitly requested. If the exact prompt is unavailable, say so explicitly. Say if the image generator is unavailable. Do not run commands, use external tools, or modify files.
         """;
     private const string SkillReferenceInstructions = "You may use atomic_read_skill_reference to read the selected skill's Markdown reference documents as needed. Pass paths relative to the skill directory, such as references/prompting.md. This reference-reading tool is allowed.";
+    private const string SkillContent = "# Skill\r\nСохрани композицию.\nUse the built-in generator.\n";
     private const string TurnStart = """
         {"id":1,"result":{"thread":{"id":"thread-1"},"model":"gpt-6.2-astra"}}
         {"id":2,"result":{"turn":{"id":"turn-1"}}}
@@ -52,6 +53,7 @@ public sealed class LocalCodexProtocolTests
         using TemporaryDirectory directory = new(typeof(LocalCodexProtocolTests), nameof(GenerateAsync_WithReferenceCallBeforeOrAfterTurnAcknowledgement_ReturnsAndRecordsDocument));
         string references = Directory.CreateDirectory(Path.Combine(directory.DirectoryPath, "references")).FullName;
         string skillPath = Path.Combine(directory.DirectoryPath, "SKILL.md");
+        await File.WriteAllTextAsync(skillPath, SkillContent);
         const string DocumentText = "# Prompting\nСохрани исходную композицию.\r\n";
         await File.WriteAllTextAsync(Path.Combine(references, "guide.md"), DocumentText);
         string catalog = JsonSerializer.Serialize(new
@@ -126,7 +128,7 @@ public sealed class LocalCodexProtocolTests
         GenerationChatHistory history = new(new[]
         {
             new GenerationChatMessage(true, result.Text, new DateTime(2026, 7, 1, 12, 0, 0, DateTimeKind.Utc),
-                Array.Empty<GenerationReference>()) { ToolEvents = result.ToolEvents }
+                Array.Empty<GenerationReference>()) { ToolEvents = result.ToolEvents, Skill = result.Skill }
         });
         JsonSerializerOptions jsonOptions = JsonFileSerializerOptions.Create();
         GenerationChatHistory restored = JsonSerializer.Deserialize<GenerationChatHistory>(JsonSerializer.Serialize(history, jsonOptions), jsonOptions)
@@ -134,6 +136,7 @@ public sealed class LocalCodexProtocolTests
         GenerationChatToolEvent last = restored.Messages.Single().ToolEvents?.Last()
             ?? throw new InvalidOperationException("The reference tool output must be preserved.");
         last.Parameters.GetProperty("item").GetProperty("contentItems")[0].GetProperty("text").GetString().Should().Be(DocumentText);
+        restored.Messages.Single().Skill.Should().Be(new GenerationChatSkill(ImageGenCodexSkillDefinition.SkillId, SkillContent));
     }
 
     [Fact]
@@ -162,8 +165,11 @@ public sealed class LocalCodexProtocolTests
     [MemberData(nameof(LocalCodexTestFactory.RegisteredSkillIds), MemberType = typeof(LocalCodexTestFactory))]
     public async Task GenerateAsync_WithSelectedSkill_UsesEnabledCatalogPathAndPreservesInputs(string skillId)
     {
-        string workspace = Path.GetTempPath();
-        string skillPath = Path.Combine(workspace, "skills", skillId, "SKILL.md");
+        using TemporaryDirectory directory = new(typeof(LocalCodexProtocolTests), nameof(GenerateAsync_WithSelectedSkill_UsesEnabledCatalogPathAndPreservesInputs));
+        string workspace = directory.DirectoryPath;
+        string skillDirectory = Directory.CreateDirectory(Path.Combine(workspace, "skills", skillId)).FullName;
+        string skillPath = Path.Combine(skillDirectory, "SKILL.md");
+        await File.WriteAllTextAsync(skillPath, SkillContent);
         string catalog = JsonSerializer.Serialize(new
         {
             id = 2,
@@ -196,7 +202,7 @@ public sealed class LocalCodexProtocolTests
         object[] inputs = [new { type = "text", text = "A boat" }, new { type = "localImage", path = "boat.png" }];
         LocalCodexTurnOptions options = new(null, null, "xhigh", skillId);
 
-        await protocol.GenerateAsync(workspace, inputs, options, CancellationToken.None);
+        LocalCodexTurnResult result = await protocol.GenerateAsync(workspace, inputs, options, CancellationToken.None);
 
         JsonElement[] requests = writer.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries)
             .Select(line => JsonSerializer.Deserialize<JsonElement>(line)).ToArray();
@@ -216,6 +222,87 @@ public sealed class LocalCodexProtocolTests
         input[2].GetProperty("text").GetString().Should().Be("A boat");
         input[3].GetProperty("path").GetString().Should().Be("boat.png");
         inputs.Should().HaveCount(2);
+        result.Skill.Should().Be(new GenerationChatSkill(skillId, SkillContent));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GenerateAsync_WithRestoredSkill_DoesNotLoadOrAttachItAgain(bool skillEnabled)
+    {
+        string workspace = Path.GetTempPath();
+        GenerationChatSkill skill = new(ImageGenCodexSkillDefinition.SkillId, SkillContent);
+        GenerationChatHistory history = new(new GenerationChatMessage[]
+        {
+            new GenerationChatMessage(true, "Previous reply", new DateTime(2026, 12, 10, 0, 0, 0, DateTimeKind.Utc),
+                Array.Empty<GenerationReference>()) { Skill = skill }
+        });
+        JsonSerializerOptions jsonOptions = JsonFileSerializerOptions.Create();
+        GenerationChatHistory restored = JsonSerializer.Deserialize<GenerationChatHistory>(JsonSerializer.Serialize(history, jsonOptions), jsonOptions)
+            ?? throw new InvalidOperationException("The chat must deserialize.");
+        string catalog = JsonSerializer.Serialize(new
+        {
+            id = 2,
+            result = new
+            {
+                data = new[]
+                {
+                    new { cwd = workspace, skills = new[] { new { name = skill.Id, enabled = true, path = Path.Combine(workspace, "missing-skill", "SKILL.md") } } }
+                }
+            }
+        });
+        string start = skillEnabled
+            ? "{\"id\":1,\"result\":{\"thread\":{\"id\":\"thread-1\"}}}\n" + catalog + "\n{\"id\":3,\"result\":{\"turn\":{\"id\":\"turn-1\"}}}\n"
+            : TurnStart;
+        using StringReader reader = new(start + CreateTextEvent("Done", "final_answer") + "\n" + """
+            {"method":"turn/completed","params":{"threadId":"thread-1","turn":{"id":"turn-1","status":"completed"}}}
+            """);
+        using StringWriter writer = new();
+        LocalCodexProtocol protocol = LocalCodexTestFactory.CreateProtocol(reader, writer);
+        object[] inputs = [new { type = "text", text = "Continue" }];
+        LocalCodexTurnOptions options = new("sol", "Sol", "xhigh", skillEnabled ? skill.Id : null);
+
+        LocalCodexTurnResult result = await protocol.GenerateAsync(workspace, inputs, options, CancellationToken.None, restored);
+
+        JsonElement[] requests = writer.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries)
+            .Select(line => JsonSerializer.Deserialize<JsonElement>(line)).ToArray();
+        JsonElement turnInput = requests.Single(request => request.GetProperty("method").GetString() == "turn/start")
+            .GetProperty("params").GetProperty("input");
+        turnInput.GetArrayLength().Should().Be(1);
+        turnInput[0].GetProperty("text").GetString().Should().Be("Continue");
+        result.Skill.Should().BeNull();
+        JsonElement tools = requests[0].GetProperty("params").GetProperty("dynamicTools");
+        tools.ValueKind.Should().Be(skillEnabled ? JsonValueKind.Array : JsonValueKind.Null);
+    }
+
+    [Fact]
+    public async Task GenerateAsync_WhenConnectionClosesAfterSkillRead_PreservesTheSkillForContinuation()
+    {
+        using TemporaryDirectory directory = new(typeof(LocalCodexProtocolTests), nameof(GenerateAsync_WhenConnectionClosesAfterSkillRead_PreservesTheSkillForContinuation));
+        string path = Path.Combine(directory.DirectoryPath, "SKILL.md");
+        await File.WriteAllTextAsync(path, SkillContent);
+        string catalog = JsonSerializer.Serialize(new
+        {
+            id = 2,
+            result = new
+            {
+                data = new[]
+                {
+                    new { cwd = directory.DirectoryPath, skills = new[] { new { name = ImageGenCodexSkillDefinition.SkillId, enabled = true, path } } }
+                }
+            }
+        });
+        using StringReader reader = new("{\"id\":1,\"result\":{\"thread\":{\"id\":\"thread-1\"}}}\n" + catalog + "\n");
+        using StringWriter writer = new();
+        LocalCodexProtocol protocol = LocalCodexTestFactory.CreateProtocol(reader, writer);
+        LocalCodexTurnOptions options = new("sol", "Sol", "xhigh", ImageGenCodexSkillDefinition.SkillId);
+
+        Func<Task> generate = () => protocol.GenerateAsync(directory.DirectoryPath, Array.Empty<object>(), options, CancellationToken.None);
+
+        GenerationAttemptException failure = (await generate.Should().ThrowAsync<GenerationAttemptException>()).Which;
+        failure.SafeErrorCode.Should().Be(GenerationClientFailureCodes.CodexUnavailable);
+        (failure.ChatResult?.Skill).Should().Be(new GenerationChatSkill(ImageGenCodexSkillDefinition.SkillId, SkillContent));
+        (failure.ChatResult?.ToolEvents).Should().BeNull();
     }
 
     [Theory]

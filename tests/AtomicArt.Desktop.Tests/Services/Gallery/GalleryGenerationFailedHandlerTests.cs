@@ -32,6 +32,7 @@ public sealed class GalleryGenerationFailedHandlerTests
             CorrelationId, GenerationLifecycleStatus.Started, start, null, null), CancellationToken.None);
         GenerationChatResult reply = new("The image generator rejected the request.", null)
         {
+            Skill = new GenerationChatSkill("test-skill", "# Skill\nPreserve the style."),
             ToolEvents = new GenerationChatToolEvent[]
             {
                 new GenerationChatToolEvent("item/started", new DateTime(2026, 12, 9, 12, 0, 0, DateTimeKind.Utc),
@@ -68,6 +69,7 @@ public sealed class GalleryGenerationFailedHandlerTests
         restored.ChatResult.Should().Be(reply);
         (restored.ChatHistory?.IncludesCardTurn).Should().BeTrue();
         (restored.ChatHistory?.Messages[^1].ToolEvents).Should().ContainSingle();
+        (restored.ChatHistory?.Messages[^1].Skill).Should().Be(reply.Skill);
         restored.IsFailed.Should().BeTrue();
         restored.FailureCode.Should().Be(GenerationClientFailureCodes.CodexNoImage);
     }

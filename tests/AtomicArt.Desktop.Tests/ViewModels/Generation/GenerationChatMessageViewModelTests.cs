@@ -26,6 +26,7 @@ public sealed class GenerationChatMessageViewModelTests
             new DateTime(2026, 11, 24, 12, 0, 0, DateTimeKind.Utc), Array.Empty<GenerationReference>())
         {
             SourceCardId = assistant ? Guid.Parse("11111111-1111-1111-1111-111111111111") : null,
+            Skill = assistant ? new GenerationChatSkill("test-skill", "# Skill\nPreserve the style.") : null,
             ToolEvents = assistant ? new GenerationChatToolEvent[]
             {
                 new GenerationChatToolEvent("item/completed", new DateTime(2026, 11, 24, 12, 0, 0, DateTimeKind.Utc),
@@ -67,14 +68,16 @@ public sealed class GenerationChatMessageViewModelTests
         saved?.Text.Should().Be(expectedSaved);
         saved?.SourceCardId.Should().Be(message.SourceCardId);
         (saved?.ToolEvents).Should().BeEquivalentTo(message.ToolEvents);
+        (saved?.Skill).Should().Be(message.Skill);
         viewModel.DisplayText.Should().Be(expectedSaved);
         viewModel.Snapshot().Text.Should().Be(expectedSaved);
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void CompleteImage_WithToolEvents_AttachesThemToTheAssistantMessage(bool textReply)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public void CompleteImage_WithRecordedMetadata_PreservesSkillForIndividualRepliesAndVariantGroups(bool textReply, bool variantChoice)
     {
         GenerationChatToolEvent[] toolEvents =
         [
@@ -89,16 +92,27 @@ public sealed class GenerationChatMessageViewModelTests
             new NanoBanana2PanelTextFormatter(TestLocalizationTextProvider.Default), Mock.Of<ITextClipboardService>(),
             (_, _, _) => Task.CompletedTask, new TestViewModelErrorHandler(), Mock.Of<IDialogService>());
         Guid runId = Guid.Parse("11111111-1111-1111-1111-111111111111");
+        viewModel.IsVariantChoice = variantChoice;
         viewModel.AddPendingImage(runId);
         GenerationChatResult reply = new("Reply", textReply ? null : new GenerationReference("hash", "image.png", "image/png"))
         {
             IsTextReply = textReply,
-            ToolEvents = toolEvents
+            ToolEvents = toolEvents,
+            Skill = new GenerationChatSkill("test-skill", "# Skill\nPreserve the style.")
         };
 
         viewModel.CompleteImage(runId, reply);
 
-        viewModel.Snapshot().ToolEvents.Should().Equal(toolEvents);
+        if (variantChoice)
+        {
+            viewModel.Snapshot().ToolEvents.Should().BeNull();
+        }
+        else
+        {
+            viewModel.Snapshot().ToolEvents.Should().Equal(toolEvents);
+        }
+
+        viewModel.Snapshot().Skill.Should().Be(reply.Skill);
         viewModel.Snapshot().Text.Should().Be("Reply");
     }
 

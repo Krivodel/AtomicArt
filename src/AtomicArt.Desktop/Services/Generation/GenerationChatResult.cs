@@ -10,4 +10,6 @@ public sealed record GenerationChatResult(string Text, GenerationReference? Imag
     public GenerationChatImageCall? ImageGeneration { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<GenerationChatToolEvent>? ToolEvents { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public GenerationChatSkill? Skill { get; init; }
 }

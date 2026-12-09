@@ -39,6 +39,16 @@ internal sealed class LocalCodexInputPreparation : IDisposable
 
         if (history is not null)
         {
+            foreach (GenerationChatSkill skill in history.Messages.Select(message => message.Skill)
+                .OfType<GenerationChatSkill>().DistinctBy(skill => skill.Id, StringComparer.Ordinal))
+            {
+                _inputs.Add(new
+                {
+                    type = "text",
+                    text = JsonSerializer.Serialize(new { role = "user", skill = new { name = skill.Id, content = skill.Content } }, HistoryOptions)
+                });
+            }
+
             await _references.RetainReadPathsAsync(_leaseId, history.Messages.SelectMany(message => message.Images), ct)
                 .ConfigureAwait(false);
 

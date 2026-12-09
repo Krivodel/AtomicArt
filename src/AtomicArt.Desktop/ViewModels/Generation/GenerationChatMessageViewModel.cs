@@ -198,6 +198,11 @@ public sealed partial class GenerationChatMessageViewModel : AsyncOperationViewM
             _message = _message with { ToolEvents = result.ToolEvents };
         }
 
+        if (result?.Skill is { } skill && _message.Skill is null)
+        {
+            _message = _message with { Skill = skill };
+        }
+
         if (result is { IsTextReply: true })
         {
             if (!IsVariantChoice)
