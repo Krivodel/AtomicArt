@@ -8,6 +8,8 @@ namespace AtomicArt.Desktop.Tests;
 
 internal sealed class RecordingImageViewerService : IImageViewerService
 {
+    public bool HasOpenWindows => false;
+
     public GalleryImageViewerRequest? LastRequest { get; private set; }
     public IAsyncRelayCommand<IReadOnlyList<AttachedImageDto>?>? AttachImagesCommand { get; private set; }
     public IAsyncRelayCommand<IReadOnlyList<ImageAttachmentInput>?>? AttachImageInputsCommand { get; private set; }

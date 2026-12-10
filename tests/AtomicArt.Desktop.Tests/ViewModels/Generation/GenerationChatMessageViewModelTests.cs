@@ -16,6 +16,34 @@ namespace AtomicArt.Desktop.Tests.ViewModels.Generation;
 
 public sealed class GenerationChatMessageViewModelTests
 {
+    [Fact]
+    public void CompleteImage_WithThreeResults_PreservesAllImagesInMessageSnapshotAndRestoredHistory()
+    {
+        GenerationChatMessage message = new(true, string.Empty, new DateTime(2026, 12, 10), Array.Empty<GenerationReference>());
+        Mock<IGenerationReferenceStore> references = new();
+        GenerationChatMediaService media = GenerationChatMediaServiceTestFactory.Create(
+            references.Object, Mock.Of<IAtomicArtDataPathProvider>());
+        using GenerationChatMessageViewModel viewModel = new(message, media, references.Object,
+            new NanoBanana2PanelTextFormatter(TestLocalizationTextProvider.Default), Mock.Of<ITextClipboardService>(),
+            (_, _, _) => Task.CompletedTask, new TestViewModelErrorHandler(), Mock.Of<IDialogService>());
+        Guid id = Guid.Parse("11111111-1111-1111-1111-111111111111");
+        viewModel.AddPendingImage(id);
+        GenerationReference[] images = Enumerable.Range(0, 3)
+            .Select(index => new GenerationReference(new string((char)('a' + index), 64), $"{index}.png", "image/png")).ToArray();
+
+        viewModel.CompleteImage(id, new GenerationChatResult("Three images", images[0]) { Images = images });
+
+        viewModel.Images.Should().HaveCount(3).And.OnlyContain(image => !image.IsPending && !image.IsFailed);
+        viewModel.Images.Select(image => image.Reference).Should().Equal(images);
+        viewModel.Images.Select(image => image.Id).Should().Equal(Enumerable.Range(0, 3)
+            .Select(index => GenerationImageIdentity.Create(id, index)));
+        GenerationChatHistory history = new(new GenerationChatMessage[] { viewModel.Snapshot() }, true);
+        GenerationChatHistory restored = JsonSerializer.Deserialize<GenerationChatHistory>(JsonSerializer.Serialize(history))
+            ?? throw new InvalidOperationException();
+        restored.Messages.Single().Images.Should().Equal(images);
+        restored.Messages.Single().Text.Should().Be("Three images");
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

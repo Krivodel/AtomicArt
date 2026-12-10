@@ -8,6 +8,8 @@ namespace AtomicArt.Desktop.Tests;
 
 internal sealed class NullImageViewerService : IImageViewerService
 {
+    public bool HasOpenWindows => false;
+
     public void ConfigureAttachments(
         IAsyncRelayCommand<IReadOnlyList<AttachedImageDto>?> command,
         IAsyncRelayCommand<IReadOnlyList<ImageAttachmentInput>?>? inputCommand = null)

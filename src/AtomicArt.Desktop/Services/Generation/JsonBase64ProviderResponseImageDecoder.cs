@@ -53,7 +53,7 @@ public sealed class JsonBase64ProviderResponseImageDecoder
 
     public async Task DecodeAsync(
         Stream providerResponse,
-        Stream imageDestination,
+        ProviderResponseImageBuffer imageDestination,
         ProviderResponseImageDecodeResult result,
         CancellationToken ct)
     {
@@ -64,7 +64,7 @@ public sealed class JsonBase64ProviderResponseImageDecoder
         using DecoderState state = new(
             _outputBufferSize,
             _maximumImageBytes);
-        await using ProviderResponseImageBuffer images = new();
+        ProviderResponseImageBuffer images = imageDestination;
         byte[] inputBuffer = ArrayPool<byte>.Shared.Rent(_inputBufferSize);
 
         try
@@ -99,17 +99,11 @@ public sealed class JsonBase64ProviderResponseImageDecoder
 
             bool hasImage = state.Complete();
             await state.FlushAsync(images, ct).ConfigureAwait(false);
-            await images.CopyToAsync(imageDestination, ct).ConfigureAwait(false);
-            await imageDestination.FlushAsync(ct).ConfigureAwait(false);
 
             if (hasImage)
             {
                 result.SetHasImage();
 
-                if (images.Count > 1)
-                {
-                    result.SetContentType(GeneratedImageTiff.ContentType);
-                }
             }
         }
         finally

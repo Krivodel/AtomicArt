@@ -98,6 +98,42 @@ public sealed class GalleryItemsController
         return _items.Contains(item);
     }
 
+    internal IReadOnlyList<GenerationItemViewModel> ExpandResults(
+        IReadOnlyList<GenerationItemViewModel> placeholders, int resultCount)
+    {
+        if (placeholders.Count == 0 || resultCount <= placeholders.Count)
+        {
+            return placeholders;
+        }
+
+        List<GenerationItemViewModel> expanded = placeholders.ToList();
+        GenerationItemViewModel anchor = placeholders[^1];
+        int insertionIndex = _items.IndexOf(anchor) + 1;
+        DateTime? following = insertionIndex < _items.Count
+            ? _items[insertionIndex].GalleryOrderTimestampUtc ?? _items[insertionIndex].CreatedAtUtc
+            : null;
+        IReadOnlyList<DateTime> timestamps = _timestampPolicy.CreateForInsertedItems(
+            anchor.GalleryOrderTimestampUtc ?? anchor.CreatedAtUtc, following, resultCount - placeholders.Count);
+
+        for (int index = placeholders.Count; index < resultCount; index++)
+        {
+            GenerationItemViewModel sibling = anchor.CreateSibling(index);
+            sibling.SetGalleryOrderTimestamp(timestamps[index - placeholders.Count]);
+            _items.Insert(insertionIndex++, sibling);
+            expanded.Add(sibling);
+        }
+
+        return expanded;
+    }
+
+    internal void RemoveRecoveredResults(IReadOnlySet<Guid> itemIds)
+    {
+        foreach (GenerationItemViewModel item in _items.Where(item => itemIds.Contains(item.Id)).ToArray())
+        {
+            _items.Remove(item);
+        }
+    }
+
     public void Delete(GenerationItemViewModel item)
     {
         ArgumentNullException.ThrowIfNull(item);

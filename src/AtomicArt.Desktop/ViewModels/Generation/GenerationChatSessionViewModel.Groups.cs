@@ -120,7 +120,7 @@ internal sealed partial class GenerationChatSessionViewModel
 
                 if (_restoredGroup && !card.IsGenerating)
                 {
-                    run.Complete(card.ChatResult);
+                    run.Complete(card.ChatResult is { } result ? result with { Images = null } : null);
                 }
             }
             else if (_groupCards.Remove(run.Id, out GenerationItemViewModel? removed))

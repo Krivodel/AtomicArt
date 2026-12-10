@@ -28,6 +28,7 @@ internal static class GalleryServiceCollectionExtensions
         services.AddSingleton<GalleryThumbnailSizeCalculator>();
         services.AddSingleton<GalleryOrderTimestampPolicy>();
         services.AddSingleton<GalleryOrderTimestampNormalizer>();
+        services.AddSingleton<GalleryTiffMigrationService>();
         services.AddGallerySceneServices();
         services.AddGalleryComposition();
         services.AddGalleryViewModelServices();

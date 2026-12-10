@@ -12,6 +12,7 @@ public sealed class GalleryStateService : IGalleryStateService
     private readonly IAppStateStore _stateStore;
     private readonly IGenerationReferenceStore _referenceStore;
     private readonly IGenerationImageFormatRegistry _formats;
+    private readonly GenerationImageFileNamePolicy _fileNames;
     private readonly IGenerationChatStore _chats;
     private readonly GalleryImageDeduplicationService _imageDeduplication;
     private readonly IDataRootAccessCoordinator _accessCoordinator;
@@ -30,13 +31,15 @@ public sealed class GalleryStateService : IGalleryStateService
         ILogger<GalleryStateService> logger,
         IGenerationChatStore chats,
         GalleryImageDeduplicationService imageDeduplication,
-        IGenerationImageFormatRegistry formats)
+        IGenerationImageFormatRegistry formats,
+        GenerationImageFileNamePolicy? fileNames = null)
     {
         _stateStore = stateStore ?? throw new ArgumentNullException(nameof(stateStore));
         _chats = chats ?? throw new ArgumentNullException(nameof(chats));
         _imageDeduplication = imageDeduplication ?? throw new ArgumentNullException(nameof(imageDeduplication));
         _referenceStore = referenceStore ?? throw new ArgumentNullException(nameof(referenceStore));
         _formats = formats ?? throw new ArgumentNullException(nameof(formats));
+        _fileNames = fileNames ?? new GenerationImageFileNamePolicy();
         _accessCoordinator = accessCoordinator
             ?? throw new ArgumentNullException(nameof(accessCoordinator));
         _pathConverter = pathConverter ?? throw new ArgumentNullException(nameof(pathConverter));
@@ -205,9 +208,8 @@ public sealed class GalleryStateService : IGalleryStateService
             .Concat(item.ChatHistory?.ReferenceHashes ?? item.ChatReferenceHashes ?? Array.Empty<string>())
             .Concat(item.ChatGroup?.ReferenceHashes ?? Array.Empty<string>());
 
-        return item.ChatResult?.Image is { } result
-            ? hashes.Append(result.Hash)
-            : hashes;
+        return hashes.Concat((item.ChatResult?.GetImages() ?? Array.Empty<GenerationReference>())
+            .Select(image => image.Hash));
     }
 
     private static GalleryState NormalizeState(
@@ -248,6 +250,13 @@ public sealed class GalleryStateService : IGalleryStateService
 
     private GenerationReference? GetGalleryReference(GalleryItemState item)
     {
+        if (item.ImagePath is { } imagePath
+            && string.Equals(Path.GetExtension(imagePath), ".png", StringComparison.OrdinalIgnoreCase)
+            && _fileNames.IsFileNameForItem(Path.GetFileName(imagePath), item.Id))
+        {
+            return null;
+        }
+
         if (item.ChatResult?.Image is { } reference && GenerationReferenceFilePolicy.IsHash(reference.Hash))
         {
             return reference;

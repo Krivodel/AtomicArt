@@ -32,71 +32,52 @@ public sealed class LocalCodexImageReader
             InvalidImageMessage, GenerationProviderFailureErrorCodes.InvalidResponse, false, exception);
     }
 
-    internal async Task<byte[]?> ReadAsync(string home, LocalCodexTurnResult turn, CancellationToken ct)
+    internal async Task<IReadOnlyList<byte[]>> ReadAsync(string home, LocalCodexTurnResult turn, CancellationToken ct)
     {
-        if (turn.Images.Count == 0)
-        {
-            return null;
-        }
+        List<byte[]> images = [];
+        long totalBytes = 0;
 
-        if (turn.Images.Count == 1)
+        foreach (JsonElement image in turn.Images)
         {
-            return await ReadImageAsync(home, turn, turn.Images[0], ct).ConfigureAwait(false);
-        }
+            byte[] bytes = await ReadImageAsync(home, turn, image, ct).ConfigureAwait(false);
+            totalBytes += bytes.Length;
 
-        try
-        {
-            await using ProviderResponseImageBuffer images = new();
-            long totalBytes = 0;
-
-            foreach (JsonElement image in turn.Images)
+            if (totalBytes > LocalCodexImageLimits.MaximumImageBytes)
             {
-                byte[] bytes = await ReadImageAsync(home, turn, image, ct).ConfigureAwait(false);
-                totalBytes += bytes.Length;
-
-                if (totalBytes > LocalCodexImageLimits.MaximumImageBytes)
-                {
-                    throw CreateInvalidImageException();
-                }
-
-                await images.AppendAsync(bytes, ct).ConfigureAwait(false);
-                images.CompleteImage();
+                throw CreateInvalidImageException();
             }
 
-            using MemoryStream output = new();
-            await images.CopyToAsync(output, ct).ConfigureAwait(false);
+            images.Add(bytes);
+        }
 
-            return output.ToArray();
-        }
-        catch (Exception exception) when (exception is InvalidDataException or IOException or OverflowException)
-        {
-            throw CreateInvalidImageException(exception);
-        }
+        return images;
     }
 
-    internal async Task<EncodedGenerationImage?> ReadResultAsync(
+    internal async Task<IReadOnlyList<EncodedGenerationImage>> ReadResultAsync(
         string home, LocalCodexTurnResult turn, IGenerationImageFormatRegistry formats, CancellationToken ct)
     {
-        byte[]? bytes = await ReadAsync(home, turn, ct).ConfigureAwait(false);
+        IReadOnlyList<byte[]> images = await ReadAsync(home, turn, ct).ConfigureAwait(false);
+        List<EncodedGenerationImage> results = [];
 
-        if (bytes is null)
+        foreach (byte[] bytes in images)
         {
-            return null;
+            IGenerationImageFormat format = formats.Formats.FirstOrDefault(candidate => candidate.MatchesSignature(bytes))
+                ?? throw CreateInvalidImageException();
+
+            try
+            {
+                using MemoryStream source = new(bytes, writable: false);
+                MagickImageInfo info = new(source);
+                results.Add(new EncodedGenerationImage(bytes, format.ContentType, format.Extension,
+                    checked((int)info.Width), checked((int)info.Height)));
+            }
+            catch (MagickException exception)
+            {
+                throw CreateInvalidImageException(exception);
+            }
         }
 
-        IGenerationImageFormat format = formats.Formats.FirstOrDefault(candidate => candidate.MatchesSignature(bytes))
-            ?? throw CreateInvalidImageException();
-
-        try
-        {
-            using MemoryStream source = new(bytes, writable: false);
-            MagickImageInfo info = new(source);
-            return new EncodedGenerationImage(bytes, format.ContentType, format.Extension, checked((int)info.Width), checked((int)info.Height));
-        }
-        catch (MagickException exception)
-        {
-            throw CreateInvalidImageException(exception);
-        }
+        return results;
     }
 
     private async Task<byte[]> ReadImageAsync(string home, LocalCodexTurnResult turn, JsonElement image, CancellationToken ct)

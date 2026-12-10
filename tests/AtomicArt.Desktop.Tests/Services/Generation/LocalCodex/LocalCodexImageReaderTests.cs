@@ -19,9 +19,9 @@ public sealed class LocalCodexImageReaderTests
     private const string ThreadId = "11111111-1111-1111-1111-111111111111";
 
     [Fact]
-    public async Task ReadAsync_WithEightReturnedInputCopies_PreservesEveryPageAndAlpha()
+    public async Task ReadAsync_WithEightReturnedInputCopies_PreservesEveryImageAndAlpha()
     {
-        using TemporaryDirectory directory = new(typeof(LocalCodexImageReaderTests), nameof(ReadAsync_WithEightReturnedInputCopies_PreservesEveryPageAndAlpha));
+        using TemporaryDirectory directory = new(typeof(LocalCodexImageReaderTests), nameof(ReadAsync_WithEightReturnedInputCopies_PreservesEveryImageAndAlpha));
         string path = Path.Combine(directory.DirectoryPath, "reference.png");
         SKColor color = new(25, 50, 75, 127);
         byte[] source = EncodedImageTestData.Create(2, 1, color);
@@ -33,16 +33,15 @@ public sealed class LocalCodexImageReaderTests
         };
         LocalCodexImageReader reader = LocalCodexTestFactory.CreateImageReader();
 
-        byte[] content = await reader.ReadAsync(directory.DirectoryPath, turn, CancellationToken.None)
+        IReadOnlyList<byte[]> content = await reader.ReadAsync(directory.DirectoryPath, turn, CancellationToken.None)
             ?? throw new InvalidOperationException("The image collection must be returned.");
 
-        using MemoryStream stream = new(content, writable: false);
-        using MagickImageCollection pages = GeneratedImageTiff.ReadMetadata(stream, CancellationToken.None);
-        pages.Should().HaveCount(9);
+        content.Should().HaveCount(8);
 
-        for (int i = 1; i < pages.Count; i++)
+        foreach (byte[] bytes in content)
         {
-            using SKBitmap page = TiffTestImages.DecodePage(content, i);
+            using SKBitmap page = SKBitmap.Decode(bytes)
+                ?? throw new InvalidOperationException("The image is invalid.");
             page.Width.Should().Be(2);
             page.Height.Should().Be(1);
             page.GetPixel(0, 0).Alpha.Should().Be(127);
@@ -64,14 +63,14 @@ public sealed class LocalCodexImageReaderTests
         };
         LocalCodexImageReader reader = LocalCodexTestFactory.CreateImageReader();
 
-        byte[]? content = await reader.ReadAsync(directory.DirectoryPath, turn, CancellationToken.None);
+        IReadOnlyList<byte[]> content = await reader.ReadAsync(directory.DirectoryPath, turn, CancellationToken.None);
 
-        content.Should().Equal(source);
+        content.Should().ContainSingle().Which.Should().Equal(source);
         turn.GetImageCall("hash").Should().BeNull();
     }
 
     [Fact]
-    public async Task ReadResultAsync_WithMultipleImages_ReturnsTiffMetadataAndFirstPageDimensions()
+    public async Task ReadResultAsync_WithMultipleImages_PreservesEachImageMetadata()
     {
         LocalCodexTurnResult turn = CreateTurn(new[]
         {
@@ -80,14 +79,16 @@ public sealed class LocalCodexImageReaderTests
         });
         LocalCodexImageReader reader = LocalCodexTestFactory.CreateImageReader();
 
-        EncodedGenerationImage result = await reader.ReadResultAsync(Path.GetTempPath(), turn,
+        IReadOnlyList<EncodedGenerationImage> result = await reader.ReadResultAsync(Path.GetTempPath(), turn,
             GenerationImageFormatRegistryTestFactory.Create(), CancellationToken.None)
             ?? throw new InvalidOperationException("The collection must be returned.");
 
-        result.ContentType.Should().Be(GeneratedImageTiff.ContentType);
-        result.Extension.Should().Be(GeneratedImageTiff.Extension);
-        result.Width.Should().Be(4);
-        result.Height.Should().Be(3);
+        result.Should().HaveCount(2);
+        result.Should().OnlyContain(image => image.ContentType == GenerationImageContentTypes.Png && image.Extension == ".png");
+        result[0].Width.Should().Be(2);
+        result[0].Height.Should().Be(1);
+        result[1].Width.Should().Be(1);
+        result[1].Height.Should().Be(3);
     }
 
     [Fact]
@@ -97,16 +98,16 @@ public sealed class LocalCodexImageReaderTests
         LocalCodexTurnResult turn = CreateTurn(new[] { CreateInlineImage(source) });
         LocalCodexImageReader reader = LocalCodexTestFactory.CreateImageReader();
 
-        byte[]? result = await reader.ReadAsync(Path.GetTempPath(), turn, CancellationToken.None);
+        IReadOnlyList<byte[]> result = await reader.ReadAsync(Path.GetTempPath(), turn, CancellationToken.None);
 
-        result.Should().Equal(source);
+        result.Should().ContainSingle().Which.Should().Equal(source);
         turn.GetImageCall("hash").Should().NotBeNull();
     }
 
     [Fact]
-    public async Task ReadAsync_WithInlineAndSavedImages_CreatesOneTiffInResponseOrder()
+    public async Task ReadAsync_WithInlineAndSavedImages_PreservesSeparateImagesInResponseOrder()
     {
-        using TemporaryDirectory home = new(typeof(LocalCodexImageReaderTests), nameof(ReadAsync_WithInlineAndSavedImages_CreatesOneTiffInResponseOrder));
+        using TemporaryDirectory home = new(typeof(LocalCodexImageReaderTests), nameof(ReadAsync_WithInlineAndSavedImages_PreservesSeparateImagesInResponseOrder));
         string directory = Directory.CreateDirectory(LocalCodexAppServer.GetGeneratedImageDirectory(home.DirectoryPath, ThreadId)).FullName;
         string path = Path.Combine(directory, "second.png");
         await File.WriteAllBytesAsync(path, EncodedImageTestData.Create(1, 1, SKColors.Blue));
@@ -118,11 +119,11 @@ public sealed class LocalCodexImageReaderTests
         LocalCodexTurnResult turn = CreateTurn(images);
         LocalCodexImageReader reader = LocalCodexTestFactory.CreateImageReader();
 
-        byte[] result = await reader.ReadAsync(home.DirectoryPath, turn, CancellationToken.None)
+        IReadOnlyList<byte[]> result = await reader.ReadAsync(home.DirectoryPath, turn, CancellationToken.None)
             ?? throw new InvalidOperationException("The image collection must be returned.");
 
-        using SKBitmap first = TiffTestImages.DecodePage(result, 1);
-        using SKBitmap second = TiffTestImages.DecodePage(result, 2);
+        using SKBitmap first = SKBitmap.Decode(result[0]) ?? throw new InvalidOperationException();
+        using SKBitmap second = SKBitmap.Decode(result[1]) ?? throw new InvalidOperationException();
         first.Width.Should().Be(1);
         first.GetPixel(0, 0).Should().Be(SKColors.Red);
         second.GetPixel(0, 0).Should().Be(SKColors.Blue);
@@ -140,28 +141,28 @@ public sealed class LocalCodexImageReaderTests
         ];
         LocalCodexImageReader reader = LocalCodexTestFactory.CreateImageReader();
 
-        Func<Task> read = () => reader.ReadAsync(Path.GetTempPath(), CreateTurn(images), CancellationToken.None);
+        Func<Task> read = () => reader.ReadResultAsync(Path.GetTempPath(), CreateTurn(images), GenerationImageFormatRegistryTestFactory.Create(), CancellationToken.None);
 
         (await read.Should().ThrowAsync<GenerationAttemptException>()).Which.SafeErrorCode.Should()
             .Be(GenerationProviderFailureErrorCodes.InvalidResponse);
     }
 
     [Fact]
-    public async Task ReadAsync_WithDecodedPixelsLargerThanEncodedByteBudget_PreservesAllPages()
+    public async Task ReadAsync_WithDecodedPixelsLargerThanEncodedByteBudget_PreservesAllImages()
     {
         JsonElement image = CreateInlineImage(EncodedImageTestData.Create(1024, 1024, SKColors.Red));
         LocalCodexTurnResult turn = CreateTurn(Enumerable.Repeat(image, 9).ToArray());
         LocalCodexImageReader reader = LocalCodexTestFactory.CreateImageReader();
 
-        byte[] content = await reader.ReadAsync(Path.GetTempPath(), turn, CancellationToken.None)
+        IReadOnlyList<byte[]> content = await reader.ReadAsync(Path.GetTempPath(), turn, CancellationToken.None)
             ?? throw new InvalidOperationException("The image collection must be returned.");
 
-        using MemoryStream source = new(content, writable: false);
-        using MagickImageCollection pages = GeneratedImageTiff.ReadMetadata(source, CancellationToken.None);
-        pages.Should().HaveCount(10);
-        pages[0].Width.Should().Be(3072);
-        pages[0].Height.Should().Be(3072);
-        pages.Skip(1).Should().OnlyContain(page => page.Width == 1024 && page.Height == 1024);
+        content.Should().HaveCount(9);
+        content.Should().OnlyContain(bytes => bytes.SequenceEqual(content[0]));
+        using MemoryStream source = new(content[0], writable: false);
+        MagickImageInfo info = new(source);
+        info.Width.Should().Be(1024);
+        info.Height.Should().Be(1024);
     }
 
     [Fact]

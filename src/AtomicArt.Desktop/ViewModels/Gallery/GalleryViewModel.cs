@@ -61,6 +61,7 @@ public sealed partial class GalleryViewModel :
     private readonly IDeletionConfirmationService _deletionConfirmationService;
     private readonly IGalleryItemDeletionService _deletionService;
     private readonly IGalleryStateService _galleryStateService;
+    private readonly GalleryTiffMigrationService? _tiffMigration;
     private readonly GalleryLifecycleViewStateController _viewStateController;
     private readonly GalleryItemsController _itemsController;
     private readonly GallerySelectionController _selectionController;
@@ -108,9 +109,11 @@ public sealed partial class GalleryViewModel :
         IGallerySaveNotificationService saveNotificationService,
         IGenerationReferenceStore referenceStore,
         IGenerationCancellationService? generationCancellationService = null,
-        Dlss5SessionViewModel? dlss5 = null)
+        Dlss5SessionViewModel? dlss5 = null,
+        GalleryTiffMigrationService? tiffMigration = null)
     {
         ArgumentNullException.ThrowIfNull(fileRevealService);
+        _tiffMigration = tiffMigration;
         ArgumentNullException.ThrowIfNull(imageViewerService);
         ArgumentNullException.ThrowIfNull(dialogService);
         ArgumentNullException.ThrowIfNull(deletionConfirmationService);
@@ -197,11 +200,12 @@ public sealed partial class GalleryViewModel :
             CancellationToken.None);
     }
 
-    public Task RestoreStateAsync(IReadOnlyList<GalleryItemState> items, CancellationToken ct)
+    public async Task RestoreStateAsync(IReadOnlyList<GalleryItemState> items, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(items);
 
-        return _viewStateController.RestoreAsync(items, ct);
+        await _viewStateController.RestoreAsync(items, ct);
+        _tiffMigration?.Start(_viewStateController);
     }
 
     public async Task RebaseDataRootAsync(

@@ -8,6 +8,8 @@ namespace AtomicArt.Desktop.Tests.ViewModels.Gallery;
 
 internal sealed class BlockingImageViewerService : IImageViewerService
 {
+    public bool HasOpenWindows => false;
+
     public int OpenCallCount => _openCallCount;
 
     private readonly SemaphoreSlim _openCallSignal = new(0);

@@ -96,10 +96,10 @@ public sealed class LocalCodexProtocolTests
         LocalCodexProtocol protocol = LocalCodexTestFactory.CreateProtocol(reader, writer);
 
         LocalCodexTurnResult reply = await protocol.GenerateAsync(directory.DirectoryPath, Array.Empty<object>(), null, CancellationToken.None);
-        byte[]? content = await LocalCodexTestFactory.CreateImageReader().ReadAsync(directory.DirectoryPath, reply, CancellationToken.None);
+        IReadOnlyList<byte[]> content = await LocalCodexTestFactory.CreateImageReader().ReadAsync(directory.DirectoryPath, reply, CancellationToken.None);
 
         reply.Images.Should().ContainSingle();
-        content.Should().Equal(source);
+        content.Should().ContainSingle().Which.Should().Equal(source);
         reply.GetImageCall("hash").Should().BeNull();
     }
 
@@ -599,12 +599,12 @@ public sealed class LocalCodexProtocolTests
         LocalCodexProtocol protocol = LocalCodexTestFactory.CreateProtocol(reader, writer);
 
         LocalCodexTurnResult turn = await protocol.GenerateAsync(Path.GetTempPath(), Array.Empty<object>(), null, CancellationToken.None);
-        byte[] content = await LocalCodexTestFactory.CreateImageReader().ReadAsync(Path.GetTempPath(), turn, CancellationToken.None)
-            ?? throw new InvalidOperationException("The Codex images must produce a TIFF.");
+        IReadOnlyList<byte[]> content = await LocalCodexTestFactory.CreateImageReader().ReadAsync(Path.GetTempPath(), turn, CancellationToken.None)
+            ?? throw new InvalidOperationException("The Codex images must be returned.");
 
         turn.Images.Select(image => image.GetProperty("revisedPrompt").GetString()).Should().Equal("Red cube", "Blue sphere");
-        using SKBitmap firstPage = TiffTestImages.DecodePage(content, 1);
-        using SKBitmap secondPage = TiffTestImages.DecodePage(content, 2);
+        using SKBitmap firstPage = SKBitmap.Decode(content[0]) ?? throw new InvalidOperationException();
+        using SKBitmap secondPage = SKBitmap.Decode(content[1]) ?? throw new InvalidOperationException();
         firstPage.Width.Should().Be(1);
         firstPage.Height.Should().Be(1);
         firstPage.GetPixel(0, 0).Should().Be(SKColors.Red);

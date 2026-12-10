@@ -186,7 +186,16 @@ public sealed partial class GenerationChatMessageViewModel : AsyncOperationViewM
     {
         GenerationChatImageViewModel slot = _images.Single(image => image.Id == id);
         bool hadSuccessfulImage = _images.Any(image => image.Reference is not null);
-        slot.Complete(result?.Image, result is { IsTextReply: true } ? result.Text : null);
+        IReadOnlyList<GenerationReference> references = result?.GetImages() ?? Array.Empty<GenerationReference>();
+        slot.Complete(references.FirstOrDefault(), result is { IsTextReply: true } ? result.Text : null);
+        int insertionIndex = _images.IndexOf(slot) + 1;
+
+        for (int index = 1; index < references.Count; index++)
+        {
+            GenerationChatImageViewModel additional = new(GenerationImageIdentity.Create(id, index));
+            additional.Complete(references[index]);
+            _images.Insert(insertionIndex++, additional);
+        }
 
         if (!IsVariantChoice && sourceCardId is not null)
         {
@@ -212,7 +221,7 @@ public sealed partial class GenerationChatMessageViewModel : AsyncOperationViewM
             }
         }
         else if (result is not null && !hadSuccessfulImage
-            && (result.Image is not null || string.IsNullOrWhiteSpace(Text)))
+            && (references.Count > 0 || string.IsNullOrWhiteSpace(Text)))
         {
             Text = result.Text;
             _message = _message with { ImageGeneration = result.ImageGeneration };

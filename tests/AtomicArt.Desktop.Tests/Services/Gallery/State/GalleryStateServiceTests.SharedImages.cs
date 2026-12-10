@@ -80,7 +80,7 @@ public sealed partial class GalleryStateServiceTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task LoadAsync_WithExistingDuplicate_RemovesItOnlyAfterGalleryCommit(bool failCommit)
+    public async Task LoadAsync_WithSeparatePngResult_PreservesItsFileAcrossRestart(bool failCommit)
     {
         string root = TestDirectories.GetUniqueDirectoryPath(typeof(GalleryStateServiceTests));
 
@@ -121,8 +121,8 @@ public sealed partial class GalleryStateServiceTests
             else
             {
                 GalleryState restored = await service.LoadAsync(CancellationToken.None);
-                restored.Items.Single().ImagePath.Should().Be(references.ResolveExistingFilePath(reference));
-                File.Exists(originalPath).Should().BeFalse();
+                restored.Items.Single().ImagePath.Should().Be(originalPath);
+                File.Exists(originalPath).Should().BeTrue();
                 GalleryState reopened = await GalleryStateServiceTests.CreateService(state,
                     GalleryStateServiceTests.CreateSharedImageFileService(paths), paths, references).LoadAsync(CancellationToken.None);
                 reopened.Items.Single().ImagePath.Should().Be(restored.Items.Single().ImagePath);

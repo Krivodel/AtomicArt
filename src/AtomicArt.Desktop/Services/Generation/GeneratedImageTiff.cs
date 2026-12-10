@@ -167,6 +167,35 @@ internal static class GeneratedImageTiff
         return pages;
     }
 
+    internal static async Task ExtractOriginalPagesAsync(Stream source, ProviderResponseImageBuffer destination, CancellationToken ct)
+    {
+        using MagickImageCollection metadata = ReadMetadata(source, ct);
+        int firstPageIndex = HasAtlas(metadata) ? 1 : 0;
+
+        if (firstPageIndex == metadata.Count)
+        {
+            throw new InvalidDataException("The stored TIFF does not contain original images.");
+        }
+
+        for (int index = firstPageIndex; index < metadata.Count; index++)
+        {
+            ct.ThrowIfCancellationRequested();
+            using MagickImage page = ReadPage(source, index, ct);
+            GenerationPngImageEncoder.Configure(page);
+
+            try
+            {
+                await page.WriteAsync(destination.BeginImage(), MagickFormat.Png, ct).ConfigureAwait(false);
+            }
+            catch (MagickException exception)
+            {
+                throw new InvalidDataException("The stored TIFF page could not be converted to PNG.", exception);
+            }
+
+            destination.CompleteImage();
+        }
+    }
+
     private static async Task WriteCoreAsync(IReadOnlyList<Stream> sources, Stream destination, CancellationToken ct)
     {
         using MagickImageCollection pages = new();

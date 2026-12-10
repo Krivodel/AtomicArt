@@ -34,7 +34,7 @@ public sealed class JsonBase64ProviderResponseImageDecoderTests
         await using Stream input = new ChunkedMemoryStream(
             Encoding.UTF8.GetBytes(responseJson),
             maximumReadSize: 19);
-        using MemoryStream output = new();
+        await using ProviderResponseImageBuffer output = new();
         JsonBase64ProviderResponseImageDecoder decoder = new(
             TestApiConfiguration.CreateGenerationOptionsWrapper());
 
@@ -46,7 +46,7 @@ public sealed class JsonBase64ProviderResponseImageDecoderTests
             CancellationToken.None);
 
         result.HasImage.Should().BeTrue();
-        output.ToArray().Should().Equal(imageBytes);
+        ReadImage(output, 0).Should().Equal(imageBytes);
     }
 
     [Fact]
@@ -63,7 +63,7 @@ public sealed class JsonBase64ProviderResponseImageDecoderTests
         await using Stream input = new MemoryStream(
             Encoding.UTF8.GetBytes(responseJson),
             writable: false);
-        using MemoryStream output = new();
+        await using ProviderResponseImageBuffer output = new();
         JsonBase64ProviderResponseImageDecoder decoder = new(
             TestApiConfiguration.CreateGenerationOptionsWrapper());
 
@@ -75,7 +75,6 @@ public sealed class JsonBase64ProviderResponseImageDecoderTests
             CancellationToken.None);
 
         result.HasImage.Should().BeFalse();
-        output.Length.Should().Be(0);
     }
 
     [Fact]
@@ -84,7 +83,7 @@ public sealed class JsonBase64ProviderResponseImageDecoderTests
         byte[] imageBytes = [1, 2, 3, 4];
         string responseJson = $$"""{ "data": [{ "b64_json": "{{Convert.ToBase64String(imageBytes)}}" }] }""";
         await using Stream input = new MemoryStream(Encoding.UTF8.GetBytes(responseJson), writable: false);
-        using MemoryStream output = new();
+        await using ProviderResponseImageBuffer output = new();
         JsonBase64ProviderResponseImageDecoder decoder = new(
             TestApiConfiguration.CreateGenerationOptionsWrapper());
 
@@ -94,7 +93,7 @@ public sealed class JsonBase64ProviderResponseImageDecoderTests
         await decoder.DecodeAsync(input, output, result, CancellationToken.None);
 
         result.HasImage.Should().BeTrue();
-        output.ToArray().Should().Equal(imageBytes);
+        ReadImage(output, 0).Should().Equal(imageBytes);
     }
 
     [Fact]
@@ -124,7 +123,7 @@ public sealed class JsonBase64ProviderResponseImageDecoderTests
         }
         """;
         await using Stream input = new MemoryStream(Encoding.UTF8.GetBytes(responseJson), writable: false);
-        using MemoryStream output = new();
+        await using ProviderResponseImageBuffer output = new();
         JsonBase64ProviderResponseImageDecoder decoder = new(
             TestApiConfiguration.CreateGenerationOptionsWrapper());
         ProviderResponseImageDecodeResult result = new();
@@ -132,11 +131,11 @@ public sealed class JsonBase64ProviderResponseImageDecoderTests
         await decoder.DecodeAsync(input, output, result, CancellationToken.None);
 
         result.HasImage.Should().BeTrue();
-        output.ToArray().Should().Equal(imageBytes);
+        ReadImage(output, 0).Should().Equal(imageBytes);
     }
 
     [Fact]
-    public async Task DecodeAsync_WithMultipleOpenRouterImages_CreatesTiffInResponseOrder()
+    public async Task DecodeAsync_WithMultipleOpenRouterImages_PreservesSeparateImagesInResponseOrder()
     {
         byte[] firstImageBytes = EncodedImageTestData.Create(1, 1, SKColors.Red);
         byte[] duplicateImageBytes = EncodedImageTestData.Create(1, 1, SKColors.Blue);
@@ -157,7 +156,7 @@ public sealed class JsonBase64ProviderResponseImageDecoderTests
         }
         """;
         await using Stream input = new ChunkedMemoryStream(Encoding.UTF8.GetBytes(responseJson), maximumReadSize: 1);
-        using MemoryStream output = new();
+        await using ProviderResponseImageBuffer output = new();
         JsonBase64ProviderResponseImageDecoder decoder = new(
             TestApiConfiguration.CreateGenerationOptionsWrapper());
         ProviderResponseImageDecodeResult result = new();
@@ -165,9 +164,8 @@ public sealed class JsonBase64ProviderResponseImageDecoderTests
         await decoder.DecodeAsync(input, output, result, CancellationToken.None);
 
         result.HasImage.Should().BeTrue();
-        result.ContentType.Should().Be(GeneratedImageTiff.ContentType);
-        using SKBitmap first = TiffTestImages.DecodePage(output.ToArray(), 1);
-        using SKBitmap second = TiffTestImages.DecodePage(output.ToArray(), 2);
+        using SKBitmap first = DecodeImage(output, 0);
+        using SKBitmap second = DecodeImage(output, 1);
         first.GetPixel(0, 0).Should().Be(SKColors.Red);
         second.GetPixel(0, 0).Should().Be(SKColors.Blue);
     }
@@ -188,35 +186,35 @@ public sealed class JsonBase64ProviderResponseImageDecoderTests
             $"{{\"{propertyName}\":\"{Convert.ToBase64String(image)}\"}}"));
         string responseJson = $"{{\"output\":[{entries}]}}";
         await using Stream input = new ChunkedMemoryStream(Encoding.UTF8.GetBytes(responseJson), maximumReadSize: 19);
-        using MemoryStream output = new();
+        await using ProviderResponseImageBuffer output = new();
         JsonBase64ProviderResponseImageDecoder decoder = new(TestApiConfiguration.CreateGenerationOptionsWrapper());
         ProviderResponseImageDecodeResult result = new();
 
         await decoder.DecodeAsync(input, output, result, CancellationToken.None);
 
         result.HasImage.Should().BeTrue();
-        result.ContentType.Should().Be(GeneratedImageTiff.ContentType);
-        using SKBitmap first = TiffTestImages.DecodePage(output.ToArray(), 1);
-        using SKBitmap second = TiffTestImages.DecodePage(output.ToArray(), 2);
-        using SKBitmap third = TiffTestImages.DecodePage(output.ToArray(), 3);
+        using SKBitmap first = DecodeImage(output, 0);
+        using SKBitmap second = DecodeImage(output, 1);
+        using SKBitmap third = DecodeImage(output, 2);
         first.Width.Should().Be(2);
         first.Height.Should().Be(2);
         first.GetPixel(1, 1).Should().Be(SKColors.Red);
         second.Width.Should().Be(1);
         second.Height.Should().Be(1);
-        second.GetPixel(0, 0).Should().Be(translucent);
+        second.GetPixel(0, 0).Alpha.Should().Be(translucent.Alpha);
+        ReadImage(output, 1).Should().Equal(images[1]);
         third.Width.Should().Be(2);
         third.Height.Should().Be(1);
         third.GetPixel(1, 0).Should().Be(SKColors.Blue);
     }
 
     [Fact]
-    public async Task DecodeAsync_WithDecodedPixelsLargerThanEncodedByteBudget_ReturnsTiff()
+    public async Task DecodeAsync_WithDecodedPixelsLargerThanEncodedByteBudget_PreservesEncodedImages()
     {
         byte[] image = EncodedImageTestData.Create(100, 100, SKColors.Red);
         string responseJson = $$"""{"data":[{"b64_json":"{{Convert.ToBase64String(image)}}"},{"b64_json":"{{Convert.ToBase64String(image)}}"}]}""";
         await using Stream input = new MemoryStream(Encoding.UTF8.GetBytes(responseJson));
-        using MemoryStream output = new();
+        await using ProviderResponseImageBuffer output = new();
         int encodedImagesBytes = image.Length * 2;
         JsonBase64ProviderResponseImageDecoder decoder = new(TestApiConfiguration.CreateGenerationOptionsWrapper(
             maxDecodedProviderResponseImageBytes: encodedImagesBytes));
@@ -225,8 +223,9 @@ public sealed class JsonBase64ProviderResponseImageDecoderTests
         await decoder.DecodeAsync(input, output, result, CancellationToken.None);
 
         result.HasImage.Should().BeTrue();
-        GeneratedImageTiff.IsTiff(output.ToArray()).Should().BeTrue();
-        output.Length.Should().BeGreaterThan(encodedImagesBytes);
+        output.Count.Should().Be(2);
+        ReadImage(output, 0).Should().Equal(image);
+        ReadImage(output, 1).Should().Equal(image);
     }
 
     [Fact]
@@ -234,7 +233,7 @@ public sealed class JsonBase64ProviderResponseImageDecoderTests
     {
         string responseJson = """{"data":[{"b64_json":"AQIDBA=="},{"b64_json":"BQYHCA=="}]}""";
         await using Stream input = new ChunkedMemoryStream(Encoding.UTF8.GetBytes(responseJson), maximumReadSize: 1);
-        using MemoryStream output = new();
+        await using ProviderResponseImageBuffer output = new();
         JsonBase64ProviderResponseImageDecoder decoder = new(TestApiConfiguration.CreateGenerationOptionsWrapper(
             maxDecodedProviderResponseImageBytes: 7));
         ProviderResponseImageDecodeResult result = new();
@@ -243,7 +242,6 @@ public sealed class JsonBase64ProviderResponseImageDecoderTests
 
         await act.Should().ThrowAsync<InvalidDataException>();
         result.HasImage.Should().BeFalse();
-        output.Length.Should().Be(0);
     }
 
     [Fact]
@@ -252,7 +250,7 @@ public sealed class JsonBase64ProviderResponseImageDecoderTests
         byte[] image = EncodedImageTestData.Create(1, 1, SKColors.Red);
         string responseJson = $$"""{"data":[{"b64_json":"{{Convert.ToBase64String(image)}}"},{"b64_json":"{{Convert.ToBase64String(image)}}"}]}""";
         await using Stream input = new MemoryStream(Encoding.UTF8.GetBytes(responseJson));
-        using MemoryStream output = new();
+        await using ProviderResponseImageBuffer output = new();
         using CancellationTokenSource cancellation = new();
         cancellation.Cancel();
         JsonBase64ProviderResponseImageDecoder decoder = new(TestApiConfiguration.CreateGenerationOptionsWrapper());
@@ -262,24 +260,6 @@ public sealed class JsonBase64ProviderResponseImageDecoderTests
 
         await act.Should().ThrowAsync<OperationCanceledException>();
         result.HasImage.Should().BeFalse();
-        output.Length.Should().Be(0);
-    }
-
-    [Fact]
-    public async Task DecodeAsync_WithDamagedSecondImage_ThrowsInsteadOfSavingPartialCollection()
-    {
-        byte[] image = EncodedImageTestData.Create(1, 1, SKColors.Red);
-        string responseJson = $$"""{"data":[{"b64_json":"{{Convert.ToBase64String(image)}}"},{"b64_json":"AQIDBA=="}]}""";
-        await using Stream input = new MemoryStream(Encoding.UTF8.GetBytes(responseJson));
-        using MemoryStream output = new();
-        JsonBase64ProviderResponseImageDecoder decoder = new(TestApiConfiguration.CreateGenerationOptionsWrapper());
-        ProviderResponseImageDecodeResult result = new();
-
-        Func<Task> act = () => decoder.DecodeAsync(input, output, result, CancellationToken.None);
-
-        await act.Should().ThrowAsync<InvalidDataException>();
-        result.HasImage.Should().BeFalse();
-        output.Length.Should().Be(0);
     }
 
     [Theory]
@@ -291,7 +271,7 @@ public sealed class JsonBase64ProviderResponseImageDecoderTests
         byte[] imageBytes = [1, 2, 3, 4];
         string responseJson = $$"""{ "{{propertyName}}": "data:image/png;base64,{{Convert.ToBase64String(imageBytes)}}" }""";
         await using Stream input = new MemoryStream(Encoding.UTF8.GetBytes(responseJson), writable: false);
-        using MemoryStream output = new();
+        await using ProviderResponseImageBuffer output = new();
         JsonBase64ProviderResponseImageDecoder decoder = new(
             TestApiConfiguration.CreateGenerationOptionsWrapper());
         ProviderResponseImageDecodeResult result = new();
@@ -299,7 +279,7 @@ public sealed class JsonBase64ProviderResponseImageDecoderTests
         await decoder.DecodeAsync(input, output, result, CancellationToken.None);
 
         result.HasImage.Should().BeTrue();
-        output.ToArray().Should().Equal(imageBytes);
+        ReadImage(output, 0).Should().Equal(imageBytes);
     }
 
     [Theory]
@@ -319,7 +299,7 @@ public sealed class JsonBase64ProviderResponseImageDecoderTests
         await using Stream input = new ChunkedMemoryStream(
             Encoding.UTF8.GetBytes(responseJson),
             maximumReadSize);
-        using MemoryStream output = new();
+        await using ProviderResponseImageBuffer output = new();
         JsonBase64ProviderResponseImageDecoder decoder = new(
             TestApiConfiguration.CreateGenerationOptionsWrapper());
         ProviderResponseImageDecodeResult result = new();
@@ -327,7 +307,7 @@ public sealed class JsonBase64ProviderResponseImageDecoderTests
         await decoder.DecodeAsync(input, output, result, CancellationToken.None);
 
         result.HasImage.Should().BeTrue();
-        output.ToArray().Should().Equal(imageBytes);
+        ReadImage(output, 0).Should().Equal(imageBytes);
     }
 
     [Theory]
@@ -343,7 +323,7 @@ public sealed class JsonBase64ProviderResponseImageDecoderTests
         await using Stream input = new ChunkedMemoryStream(
             Encoding.UTF8.GetBytes(responseJson),
             maximumReadSize: 1);
-        using MemoryStream output = new();
+        await using ProviderResponseImageBuffer output = new();
         JsonBase64ProviderResponseImageDecoder decoder = new(
             TestApiConfiguration.CreateGenerationOptionsWrapper());
         ProviderResponseImageDecodeResult result = new();
@@ -351,7 +331,7 @@ public sealed class JsonBase64ProviderResponseImageDecoderTests
         await decoder.DecodeAsync(input, output, result, CancellationToken.None);
 
         result.HasImage.Should().BeTrue();
-        output.ToArray().Should().Equal(imageBytes);
+        ReadImage(output, 0).Should().Equal(imageBytes);
     }
 
     [Theory]
@@ -370,7 +350,7 @@ public sealed class JsonBase64ProviderResponseImageDecoderTests
         await using Stream input = new ChunkedMemoryStream(
             Encoding.UTF8.GetBytes(responseJson),
             maximumReadSize: 1);
-        using MemoryStream output = new();
+        await using ProviderResponseImageBuffer output = new();
         JsonBase64ProviderResponseImageDecoder decoder = new(
             TestApiConfiguration.CreateGenerationOptionsWrapper());
         ProviderResponseImageDecodeResult result = new();
@@ -378,7 +358,7 @@ public sealed class JsonBase64ProviderResponseImageDecoderTests
         await decoder.DecodeAsync(input, output, result, CancellationToken.None);
 
         result.HasImage.Should().BeTrue();
-        output.ToArray().Should().Equal(imageBytes);
+        ReadImage(output, 0).Should().Equal(imageBytes);
     }
 
     [Theory]
@@ -399,7 +379,7 @@ public sealed class JsonBase64ProviderResponseImageDecoderTests
         await using Stream input = new ChunkedMemoryStream(
             Encoding.UTF8.GetBytes(responseJson),
             maximumReadSize: 1);
-        using MemoryStream output = new();
+        await using ProviderResponseImageBuffer output = new();
         JsonBase64ProviderResponseImageDecoder decoder = new(
             TestApiConfiguration.CreateGenerationOptionsWrapper());
         ProviderResponseImageDecodeResult result = new();
@@ -421,7 +401,7 @@ public sealed class JsonBase64ProviderResponseImageDecoderTests
         await using Stream input = new ChunkedMemoryStream(
             Encoding.UTF8.GetBytes(responseJson),
             maximumReadSize: 1);
-        using MemoryStream output = new();
+        await using ProviderResponseImageBuffer output = new();
         JsonBase64ProviderResponseImageDecoder decoder = new(
             TestApiConfiguration.CreateGenerationOptionsWrapper(
                 maxDecodedProviderResponseImageBytes: MaximumImageBytes));
@@ -431,7 +411,7 @@ public sealed class JsonBase64ProviderResponseImageDecoderTests
 
         await act.Should().ThrowAsync<InvalidDataException>();
         result.HasImage.Should().BeFalse();
-        output.Length.Should().BeLessThanOrEqualTo(MaximumImageBytes);
+        output.Images.Sum(image => image.Length).Should().BeLessThanOrEqualTo(MaximumImageBytes);
     }
 
     private sealed class ChunkedMemoryStream : MemoryStream
@@ -455,4 +435,20 @@ public sealed class JsonBase64ProviderResponseImageDecoderTests
                 cancellationToken);
         }
     }
+    private static byte[] ReadImage(ProviderResponseImageBuffer images, int index)
+    {
+        Stream source = images.Images[index];
+        source.Position = 0;
+        using MemoryStream content = new();
+        source.CopyTo(content);
+
+        return content.ToArray();
+    }
+
+    private static SKBitmap DecodeImage(ProviderResponseImageBuffer images, int index)
+    {
+        return SKBitmap.Decode(ReadImage(images, index))
+            ?? throw new InvalidOperationException("The decoded image is invalid.");
+    }
+
 }

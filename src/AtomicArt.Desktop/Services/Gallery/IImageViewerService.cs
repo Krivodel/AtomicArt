@@ -7,6 +7,8 @@ namespace AtomicArt.Desktop.Services.Gallery;
 
 public interface IImageViewerService
 {
+    bool HasOpenWindows { get; }
+
     void ConfigureAttachments(
         IAsyncRelayCommand<IReadOnlyList<AttachedImageDto>?> command,
         IAsyncRelayCommand<IReadOnlyList<ImageAttachmentInput>?>? inputCommand = null);

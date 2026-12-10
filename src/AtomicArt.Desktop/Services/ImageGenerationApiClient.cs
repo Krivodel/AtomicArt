@@ -193,13 +193,12 @@ public sealed class ImageGenerationApiClient
         IProviderResponseImageDecoder decoder = _decoderRegistry.GetRequired(
             providerId,
             providerContentType);
-        await using GenerationTemporaryResult temporaryResult =
-            _resultStore.CreateTemporaryResult();
+        await using ProviderResponseImageBuffer images = new();
         ProviderResponseImageDecodeResult decodeResult = new();
         await decoder
             .DecodeAsync(
                 providerSection.Body,
-                temporaryResult.Stream,
+                images,
                 decodeResult,
                 ct)
             .ConfigureAwait(false);
@@ -241,26 +240,19 @@ public sealed class ImageGenerationApiClient
 
         if (metadata.ResultCount != 1
             || metadata.ContentTypes.Count != 1
-            || !decodeResult.HasImage)
+            || !decodeResult.HasImage
+            || images.Count == 0)
         {
             throw new InvalidDataException(
                 "Generation attempt returned an unexpected result count.");
         }
 
-        string contentType = decodeResult.ContentType ?? metadata.ContentTypes[0];
-        await temporaryResult
-            .CommitAsync(
-                metadata.BatchId,
-                metadata.ItemId,
-                contentType,
-                ct)
+        IReadOnlyList<StoredGenerationImage> saved = await GenerationImageResultWriter
+            .SaveAsync(_resultStore, images.Images, metadata.BatchId, metadata.ItemId, ct)
             .ConfigureAwait(false);
-        string resultPath = temporaryResult.FinalPath
-            ?? throw new InvalidOperationException(
-                "Committed generation result path is missing.");
         DateTime createdAtUtc =
             metadata.CompletedAtUtc - metadata.GenerationDuration;
-        GenerationItemDto item = new(
+        GenerationItemDto template = new(
             metadata.ItemId,
             request.ModelId,
             metadata.ModelDisplayName,
@@ -269,19 +261,28 @@ public sealed class ImageGenerationApiClient
             request.Resolution,
             createdAtUtc,
             GenerationItemStatus.Generated,
-            resultPath,
+            null,
             null,
             metadata.CompletedAtUtc,
             metadata.GenerationDuration,
             metadata.Price,
             metadata.Usage);
 
-        return new GenerationBatchDto(
-            metadata.BatchId,
-            new List<GenerationItemDto>
+        List<GenerationItemDto> items = [];
+
+        for (int index = 0; index < saved.Count; index++)
+        {
+            StoredGenerationImage image = saved[index];
+            items.Add(template with
             {
-                item
+                Id = image.Id,
+                ImagePath = image.Path,
+                Price = index == 0 ? metadata.Price : null,
+                Usage = index == 0 ? metadata.Usage : null
             });
+        }
+
+        return new GenerationBatchDto(metadata.BatchId, items);
     }
 
     private MultipartFormDataContent CreateMultipartContent(

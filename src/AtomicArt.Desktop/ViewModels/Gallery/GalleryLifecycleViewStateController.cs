@@ -48,7 +48,7 @@ public sealed class GalleryLifecycleViewStateController : IGalleryLifecycleViewS
         ArgumentNullException.ThrowIfNull(itemUpdates);
 
         await _uiThreadDispatcher.InvokeAsync(
-            () => ApplyCompleted(correlationId, itemUpdates),
+            () => ApplyCompletedAsync(_itemsController.GetItemsByCorrelationId(correlationId), itemUpdates, ct),
             ct);
     }
 
@@ -147,28 +147,86 @@ public sealed class GalleryLifecycleViewStateController : IGalleryLifecycleViewS
             ct);
     }
 
-    private void ApplyCompleted(
-        Guid correlationId,
-        IReadOnlyList<GalleryCompletedItemUpdate> itemUpdates)
+    public async Task<bool> ReplaceResultAsync(Guid itemId, IReadOnlyList<GalleryCompletedItemUpdate> items,
+        GenerationChatHistory? history, CancellationToken ct)
+    {
+        bool replaced = false;
+        await _uiThreadDispatcher.InvokeAsync(async () =>
+        {
+            GenerationItemViewModel? anchor = _itemsController.Items.FirstOrDefault(item => item.Id == itemId);
+
+            if (anchor is null)
+            {
+                return;
+            }
+
+            if (history is not null)
+            {
+                if (anchor.ChatHistory is { } current && anchor.ChatResult?.Image is { } original
+                    && items[0].ChatResult?.Images is { } replacements)
+                {
+                    history = current.ReplaceImage(original.Hash, replacements);
+                }
+
+                anchor.ReplaceChatHistory(history);
+            }
+
+            items = items.Select(update => update with
+            {
+                Item = update.Item with { Prompt = anchor.Prompt },
+                ChatResult = anchor.ChatResult is { } latest && update.ChatResult is { } converted
+                    ? latest with { Image = converted.Image, Images = converted.Images, StorageLeaseId = null }
+                    : update.ChatResult
+            }).ToArray();
+            _itemsController.RemoveRecoveredResults(items.Skip(1).Select(item => item.Item.Id).ToHashSet());
+            await ApplyCompletedAsync(new GenerationItemViewModel[] { anchor }, items, ct);
+            replaced = true;
+        }, ct);
+
+        return replaced;
+    }
+
+    private Task ApplyCompletedAsync(
+        IReadOnlyList<GenerationItemViewModel> originalPlaceholders,
+        IReadOnlyList<GalleryCompletedItemUpdate> itemUpdates,
+        CancellationToken ct)
     {
         IReadOnlyList<GenerationItemViewModel> placeholders =
-            _itemsController.GetItemsByCorrelationId(correlationId);
+            _itemsController.ExpandResults(originalPlaceholders, itemUpdates.Count);
         int resultCount = Math.Min(placeholders.Count, itemUpdates.Count);
+        GenerationChatHistory? sharedHistory = null;
 
         for (int index = 0; index < resultCount; index++)
         {
             GalleryCompletedItemUpdate itemUpdate = itemUpdates[index];
+            GenerationChatResult? chatResult = itemUpdate.ChatResult;
+
+            if (chatResult?.Images is { } images && index < images.Count)
+            {
+                chatResult = chatResult with { Image = images[index] };
+
+                if (sharedHistory is not null)
+                {
+                    placeholders[index].ReplaceChatHistory(sharedHistory.ForCard(itemUpdate.Item.Id));
+                }
+            }
+
             placeholders[index].UpdateFromResult(
                 itemUpdate.Item,
                 itemUpdate.TrustedImagePath,
                 itemUpdate.ThumbnailPath,
-                itemUpdate.ChatResult);
+                chatResult);
+            sharedHistory ??= placeholders[index].ChatHistory;
         }
 
         _itemsController.MarkFailedPlaceholders(
             placeholders,
             resultCount,
             GenerationClientFailureCodes.Unknown);
+
+        return placeholders.Count > originalPlaceholders.Count
+            ? _animatedGalleryOperations.ApplyMixedMutationAsync(_itemsController.GetItemsSnapshot(), ct)
+            : Task.CompletedTask;
     }
 
     private Task ApplyMixedMutationAsync(

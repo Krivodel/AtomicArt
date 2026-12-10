@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using AtomicArt.Desktop.Services.UiAnimation;
 
@@ -12,7 +13,8 @@ internal sealed class GalleryAppendAnimator : GalleryScheduledAnimator
 
     public async Task AnimateAppendBatchAsync(
         GalleryOperationCoordinator context,
-        IReadOnlyList<object> batch)
+        IReadOnlyList<object> batch,
+        IReadOnlyDictionary<Guid, Vector>? spawnOffsets = null)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(batch);
@@ -26,11 +28,13 @@ internal sealed class GalleryAppendAnimator : GalleryScheduledAnimator
                 continue;
             }
 
+            Vector offset = spawnOffsets is not null && spawnOffsets.TryGetValue(id, out Vector origin)
+                ? origin : new Vector(0d, 14d);
             animations.Add(AnimationScheduler.AnimateAsync(
                 control,
                 new List<MotionFrame>
                 {
-                    new(0d, 14d, 0.96d, 0d, 0d),
+                    new(offset.X, offset.Y, 0.96d, 0d, 0d),
                     MotionFrame.Identity
                 },
                 AnimationTiming.ScaleTime(360, GalleryMotionTimings.SpawnSpeed),

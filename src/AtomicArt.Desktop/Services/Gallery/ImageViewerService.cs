@@ -16,6 +16,17 @@ public sealed class ImageViewerService :
     IImageViewerWindowCloser,
     IDisposable
 {
+    public bool HasOpenWindows
+    {
+        get
+        {
+            lock (_syncRoot)
+            {
+                return _sessions.Count > 0;
+            }
+        }
+    }
+
     private readonly IImageViewerWindowFactory _windowFactory;
     private readonly PicaViewerSessionFactory _sessionFactory;
     private readonly IDataRootAccessCoordinator _accessCoordinator;

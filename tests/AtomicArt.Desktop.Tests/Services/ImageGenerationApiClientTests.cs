@@ -28,16 +28,15 @@ public sealed class ImageGenerationApiClientTests
         Guid.Parse("11111111-1111-1111-1111-111111111111");
 
     [Theory]
-    [InlineData(SKEncodedImageFormat.Jpeg, GenerationImageContentTypes.Jpeg, ".jpg")]
-    [InlineData(SKEncodedImageFormat.Webp, GenerationImageContentTypes.Webp, ".webp")]
-    public async Task CreateGenerationAsync_WithOpenRouterImageApiFormat_SavesOriginalImageWithMatchingExtension(
+    [InlineData(SKEncodedImageFormat.Jpeg, GenerationImageContentTypes.Jpeg)]
+    [InlineData(SKEncodedImageFormat.Webp, GenerationImageContentTypes.Webp)]
+    public async Task CreateGenerationAsync_WithOpenRouterImageApiFormat_SavesCompatiblePng(
         SKEncodedImageFormat format,
-        string contentType,
-        string extension)
+        string contentType)
     {
         using TemporaryDirectory directory = new(
             typeof(ImageGenerationApiClientTests),
-            nameof(CreateGenerationAsync_WithOpenRouterImageApiFormat_SavesOriginalImageWithMatchingExtension));
+            nameof(CreateGenerationAsync_WithOpenRouterImageApiFormat_SavesCompatiblePng));
         AtomicArtDataPathProvider pathProvider = new(directory.DirectoryPath);
         GenerationStreamingResultStore resultStore = new(
             pathProvider,
@@ -67,17 +66,19 @@ public sealed class ImageGenerationApiClientTests
 
         string imagePath = batch.Items.Should().ContainSingle().Which.ImagePath
             ?? throw new InvalidOperationException("Generated image path is missing.");
-        Path.GetExtension(imagePath).Should().Be(extension);
-        (await File.ReadAllBytesAsync(imagePath)).Should().Equal(imageBytes);
+        Path.GetExtension(imagePath).Should().Be(".png");
+        using SKBitmap decoded = SKBitmap.Decode(imagePath) ?? throw new InvalidOperationException();
+        decoded.Width.Should().Be(1);
+        decoded.Height.Should().Be(1);
         Directory.GetFiles(pathProvider.ArtDirectory).Should().Equal(imagePath);
     }
 
     [Fact]
-    public async Task CreateGenerationAsync_WithMultipleImages_SavesOneTiff()
+    public async Task CreateGenerationAsync_WithMultipleImages_SavesSeparatePngFilesInResponseOrder()
     {
         using TemporaryDirectory directory = new(
             typeof(ImageGenerationApiClientTests),
-            nameof(CreateGenerationAsync_WithMultipleImages_SavesOneTiff));
+            nameof(CreateGenerationAsync_WithMultipleImages_SavesSeparatePngFilesInResponseOrder));
         AtomicArtDataPathProvider pathProvider = new(directory.DirectoryPath);
         GenerationStreamingResultStore resultStore = new(
             pathProvider,
@@ -107,17 +108,14 @@ public sealed class ImageGenerationApiClientTests
             CreateRequest(attachedImageContent: GenerationImageTestData.ValidPngBytes),
             LogicalGenerationId, 1, TestGenerationCredentials.ProviderCredential, CancellationToken.None);
 
-        string imagePath = batch.Items.Should().ContainSingle().Which.ImagePath
-            ?? throw new InvalidOperationException("Generated atlas path is missing.");
-        Path.GetExtension(imagePath).Should().Be(GeneratedImageTiff.Extension);
-        Directory.GetFiles(pathProvider.ArtDirectory).Should().Equal(imagePath);
-        byte[] container = await File.ReadAllBytesAsync(imagePath);
-        using SKBitmap firstPage = TiffTestImages.DecodePage(container, 1);
-        using SKBitmap secondPage = TiffTestImages.DecodePage(container, 2);
-        using SKBitmap original = SKBitmap.Decode(first);
-        firstPage.Width.Should().Be(1);
-        firstPage.GetPixel(0, 0).Should().Be(original.GetPixel(0, 0));
-        secondPage.GetPixel(0, 0).Should().Be(SKColors.Blue);
+        batch.Items.Should().HaveCount(2);
+        string[] paths = batch.Items.Select(item => item.ImagePath ?? throw new InvalidOperationException()).ToArray();
+        paths.Should().OnlyContain(path => Path.GetExtension(path) == ".png");
+        Directory.GetFiles(pathProvider.ArtDirectory).Should().BeEquivalentTo(paths);
+        using SKBitmap firstImage = SKBitmap.Decode(paths[0]) ?? throw new InvalidOperationException();
+        using SKBitmap secondImage = SKBitmap.Decode(paths[1]) ?? throw new InvalidOperationException();
+        firstImage.GetPixel(0, 0).Red.Should().BeGreaterThan(240);
+        secondImage.GetPixel(0, 0).Should().Be(SKColors.Blue);
     }
 
     [Fact]

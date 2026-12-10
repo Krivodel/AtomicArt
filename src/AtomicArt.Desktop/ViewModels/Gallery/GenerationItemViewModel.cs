@@ -233,6 +233,29 @@ public sealed partial class GenerationItemViewModel :
         return GalleryItemStateMapper.FromSource(this);
     }
 
+    internal GenerationItemViewModel CreateSibling(int generationOrdinal)
+    {
+        GenerationStartSnapshot start = new(ModelId, ModelDisplayName, Prompt, AspectRatio, Resolution,
+            1, AttachedImagesCount, CreatedAtUtc, RequestSettings)
+        {
+            References = References,
+            ChatGroup = ChatGroup
+        };
+        GenerationItemViewModel sibling = CreatePlaceholder(start, CorrelationId ?? Id, generationOrdinal,
+            GalleryOrderTimestampUtc ?? CreatedAtUtc, _statusDescriptorRegistry, _textProvider);
+        sibling.ChatHistory = ChatHistory;
+        sibling.IsFavorite = IsFavorite;
+
+        return sibling;
+    }
+
+    internal void ReplaceChatHistory(GenerationChatHistory history)
+    {
+        ChatHistory = history;
+        ChatId = history.Id;
+        ChatReferenceHashes = history.ReferenceHashes;
+    }
+
     public void UpdateFromResult(
         GenerationItemDto item,
         string? imagePath,
@@ -374,19 +397,17 @@ public sealed partial class GenerationItemViewModel :
     {
         if (ChatHistory is { IncludesCardTurn: true } complete)
         {
-            return complete.Messages.LastOrDefault() is { IsAssistant: true } last && last.SourceCardId != Id
-                ? new GenerationChatHistory(complete.Messages.SkipLast(1)
-                    .Append(last with { SourceCardId = Id }).ToArray(), includesCardTurn: true)
-                : complete;
+            return complete.ForCard(Id);
         }
 
         GenerationChatMessage prompt = new(false, Prompt, CreatedAtUtc, References ?? Array.Empty<GenerationReference>());
         GenerationChatMessage reply = new(true, ChatResult?.Text ?? string.Empty,
-            CompletedAtUtc ?? CreatedAtUtc, image is null ? Array.Empty<GenerationReference>() : new GenerationReference[] { image },
+            CompletedAtUtc ?? CreatedAtUtc, ChatResult?.Images ?? (image is null ? Array.Empty<GenerationReference>() : new GenerationReference[] { image }),
             IsFailed, ChatResult?.ImageGeneration) { SourceCardId = Id, ToolEvents = ChatResult?.ToolEvents, Skill = ChatResult?.Skill };
 
-        return new GenerationChatHistory((ChatHistory?.Messages ?? Array.Empty<GenerationChatMessage>())
-            .Concat(new GenerationChatMessage[] { prompt, reply }).ToArray(), includesCardTurn: true);
+        return ChatHistory is { } prefix
+            ? prefix.AppendTurn(prompt, reply)
+            : new GenerationChatHistory(new GenerationChatMessage[] { prompt, reply }, includesCardTurn: true);
     }
 
     internal GenerationItemViewModel CreateHistoryPreview(

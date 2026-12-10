@@ -19,4 +19,6 @@ public interface IGalleryLifecycleViewState
     Task RefreshElapsedTextAsync(DateTime utcNow, CancellationToken ct);
     Task<IReadOnlyList<GalleryItemState>> CreateStateSnapshotAsync(CancellationToken ct);
     Task RestoreAsync(IReadOnlyList<GalleryItemState> items, CancellationToken ct);
+    Task<bool> ReplaceResultAsync(Guid itemId, IReadOnlyList<GalleryCompletedItemUpdate> items,
+        GenerationChatHistory? history, CancellationToken ct);
 }

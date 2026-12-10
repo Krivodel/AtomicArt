@@ -530,15 +530,15 @@ internal sealed partial class GenerationChatSessionViewModel : AsyncOperationVie
         List<(GenerationItemViewModel, GenerationChatHistory)> updates = [];
         HashSet<GenerationReference> variants = batch.Generation.Runs
             .Where(run => run.Completion.IsCompletedSuccessfully)
-            .Select(run => run.Completion.Result?.Image)
-            .OfType<GenerationReference>()
+            .SelectMany(run => run.Completion.Result?.GetImages() ?? Array.Empty<GenerationReference>())
             .ToHashSet();
 
-        foreach (GenerationChatRun run in batch.Generation.Runs)
-        {
-            GenerationItemViewModel? item = _gallery.Items.FirstOrDefault(card => card.Id == run.Id || card.CorrelationId == run.Id);
+        HashSet<Guid> runIds = batch.Generation.Runs.SelectMany(run => run.GetResultCardIds()).ToHashSet();
 
-            if (item is null || item.IsGenerating)
+        foreach (GenerationItemViewModel item in _gallery.Items.Where(card => runIds.Contains(card.Id)
+            || (card.CorrelationId is Guid correlationId && runIds.Contains(correlationId))).ToArray())
+        {
+            if (item.IsGenerating)
             {
                 continue;
             }
@@ -553,7 +553,7 @@ internal sealed partial class GenerationChatSessionViewModel : AsyncOperationVie
                     ToolEvents = batch.Generation.Runs.Count > 1 ? item.ChatResult?.ToolEvents : snapshot.ToolEvents,
                     Skill = batch.Generation.Runs.Count > 1 ? item.ChatResult?.Skill : snapshot.Skill,
                     Images = batch.Generation.Runs.Count > 1
-                        ? snapshot.Images.Where(image => image == item.ChatResult?.Image || !variants.Contains(image)).ToArray()
+                        ? snapshot.Images.Where(image => (item.ChatResult?.GetImages().Contains(image) ?? false) || !variants.Contains(image)).ToArray()
                         : snapshot.Images
                 }
                 : snapshot;

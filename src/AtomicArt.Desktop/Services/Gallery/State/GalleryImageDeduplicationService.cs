@@ -44,7 +44,8 @@ public sealed class GalleryImageDeduplicationService
             ct.ThrowIfCancellationRequested();
 
             if (item.ChatResult?.Image is not { } reference || item.ImagePath is not { } path
-                || !_fileNames.IsFileNameForItem(Path.GetFileName(path), item.Id))
+                || !_fileNames.IsFileNameForItem(Path.GetFileName(path), item.Id)
+                || string.Equals(Path.GetExtension(path), ".png", StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }

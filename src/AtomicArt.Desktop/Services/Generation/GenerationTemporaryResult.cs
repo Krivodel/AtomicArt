@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+
 using AtomicArt.Desktop.Services.Paths;
 
 namespace AtomicArt.Desktop.Services.Generation;
@@ -6,6 +8,7 @@ public sealed class GenerationTemporaryResult : IAsyncDisposable
 {
     public Stream Stream => _stream;
     public string? FinalPath { get; private set; }
+    internal bool CreatedNewFile { get; private set; }
 
     private readonly string _temporaryPath;
     private readonly string _resultsDirectory;
@@ -34,11 +37,38 @@ public sealed class GenerationTemporaryResult : IAsyncDisposable
             ?? throw new ArgumentNullException(nameof(fileNamePolicy));
     }
 
-    public async Task CommitAsync(
+    public Task CommitAsync(
         Guid batchId,
         Guid itemId,
         string contentType,
         CancellationToken ct)
+    {
+        return CommitCoreAsync(batchId, itemId, contentType, ct, false);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        await _stream.DisposeAsync().ConfigureAwait(false);
+
+        if (!_committed)
+        {
+            File.Delete(_temporaryPath);
+        }
+    }
+
+    internal Task CommitOrReuseAsync(Guid batchId, Guid itemId, string contentType, CancellationToken ct)
+    {
+        return CommitCoreAsync(batchId, itemId, contentType, ct, true);
+    }
+
+    private async Task CommitCoreAsync(Guid batchId, Guid itemId, string contentType, CancellationToken ct,
+        bool reuseExisting)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(contentType);
@@ -69,22 +99,30 @@ public sealed class GenerationTemporaryResult : IAsyncDisposable
                 "Generation result path is outside the trusted directory.");
         }
 
-        File.Move(_temporaryPath, finalPath);
+        TrustedPathGuard.EnsureTrustedWriteTarget(_resultsDirectory, finalPath,
+            "The generation result path must remain inside Art.");
+
+        if (reuseExisting && File.Exists(finalPath))
+        {
+            await using FileStream existing = File.OpenRead(finalPath);
+            await using FileStream pending = File.OpenRead(_temporaryPath);
+            byte[] existingHash = await SHA256.HashDataAsync(existing, ct).ConfigureAwait(false);
+            byte[] pendingHash = await SHA256.HashDataAsync(pending, ct).ConfigureAwait(false);
+
+            if (!existingHash.AsSpan().SequenceEqual(pendingHash))
+            {
+                throw new IOException("An existing generation image does not match the converted result.");
+            }
+        }
+        else
+        {
+            File.Move(_temporaryPath, finalPath);
+            CreatedNewFile = true;
+        }
         FinalPath = finalPath;
         _committed = true;
-    }
 
-    public async ValueTask DisposeAsync()
-    {
-        if (_disposed)
-        {
-            return;
-        }
-
-        _disposed = true;
-        await _stream.DisposeAsync().ConfigureAwait(false);
-
-        if (!_committed)
+        if (!CreatedNewFile)
         {
             File.Delete(_temporaryPath);
         }

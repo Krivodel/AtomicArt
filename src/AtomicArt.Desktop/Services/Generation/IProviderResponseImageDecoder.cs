@@ -6,7 +6,7 @@ public interface IProviderResponseImageDecoder
 
     Task DecodeAsync(
         Stream providerResponse,
-        Stream imageDestination,
+        ProviderResponseImageBuffer imageDestination,
         ProviderResponseImageDecodeResult result,
         CancellationToken ct);
 }

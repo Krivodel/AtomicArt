@@ -1,10 +1,11 @@
 namespace AtomicArt.Desktop.Services.Generation;
 
-internal sealed class ProviderResponseImageBuffer : IAsyncDisposable
+public sealed class ProviderResponseImageBuffer : IAsyncDisposable
 {
     public int Count => _images.Count;
-
     internal const int MaximumImageCount = 64;
+
+    internal IReadOnlyList<Stream> Images => _images;
 
     private readonly List<Stream> _images = [];
     private FileStream? _currentImage;
@@ -27,26 +28,6 @@ internal sealed class ProviderResponseImageBuffer : IAsyncDisposable
         _currentImage = null;
     }
 
-    public async Task CopyToAsync(Stream destination, CancellationToken ct)
-    {
-        ArgumentNullException.ThrowIfNull(destination);
-
-        if (_images.Count == 1)
-        {
-            _images[0].Position = 0;
-            await _images[0].CopyToAsync(destination, ct).ConfigureAwait(false);
-            return;
-        }
-
-        if (_images.Count > 1)
-        {
-            await Task.Run(
-                () => GeneratedImageTiff.WriteAsync(_images, destination, ct),
-                ct)
-                .ConfigureAwait(false);
-        }
-    }
-
     public async ValueTask DisposeAsync()
     {
         if (_currentImage is not null)
@@ -58,6 +39,18 @@ internal sealed class ProviderResponseImageBuffer : IAsyncDisposable
         {
             await image.DisposeAsync().ConfigureAwait(false);
         }
+    }
+
+    internal Stream BeginImage()
+    {
+        if (_currentImage is not null)
+        {
+            throw new InvalidOperationException("The previous image has not been completed.");
+        }
+
+        _currentImage = CreateImageStream();
+
+        return _currentImage;
     }
 
     private FileStream CreateImageStream()

@@ -4,6 +4,8 @@ namespace AtomicArt.Desktop.Services.Generation;
 
 public sealed record GenerationChatResult(string Text, GenerationReference? Image, Guid? StorageLeaseId = null)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<GenerationReference>? Images { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool IsTextReply { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -12,4 +14,9 @@ public sealed record GenerationChatResult(string Text, GenerationReference? Imag
     public IReadOnlyList<GenerationChatToolEvent>? ToolEvents { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public GenerationChatSkill? Skill { get; init; }
+
+    public IReadOnlyList<GenerationReference> GetImages()
+    {
+        return Images ?? (Image is null ? Array.Empty<GenerationReference>() : new GenerationReference[] { Image });
+    }
 }

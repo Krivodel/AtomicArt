@@ -18,6 +18,13 @@ public sealed class GenerationChatRun
         Id = id;
     }
 
+    internal IReadOnlyList<Guid> GetResultCardIds()
+    {
+        int count = Completion.IsCompletedSuccessfully ? Completion.Result?.GetImages().Count ?? 0 : 0;
+
+        return Enumerable.Range(0, Math.Max(1, count)).Select(index => GenerationImageIdentity.Create(Id, index)).ToArray();
+    }
+
     internal void Complete(GenerationChatResult? result)
     {
         _completion.TrySetResult(result);

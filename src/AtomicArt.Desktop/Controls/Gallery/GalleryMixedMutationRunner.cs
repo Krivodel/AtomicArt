@@ -58,22 +58,45 @@ internal sealed class GalleryMixedMutationRunner : GalleryAnimatedOperationRunne
     {
         GalleryLayout.SynchronizeCardControlIds(context);
         Dictionary<Guid, Rect> first = GalleryLayout.TakeSnapshot(context);
+        HashSet<Guid> previousIds = context.Items.Select(context.GetItemId).ToHashSet();
         List<(Control Control, Rect Rect)> removedItems = MaterializeOperations(
             context,
             operations,
             first,
             deleteOverlays);
         await RenderCardsAsync(context);
-        await Task.WhenAll(CreateAnimations(context, first, removedItems, deleteOverlays));
+        HashSet<Guid> newIds = context.Items.Select(context.GetItemId).Where(id => !previousIds.Contains(id)).ToHashSet();
+        Dictionary<Guid, Rect> last = GalleryLayout.TakeSnapshot(context);
+        Dictionary<Guid, Vector> spawnOffsets = [];
+        Rect? preceding = null;
+
+        foreach (object item in context.Items)
+        {
+            Guid id = context.GetItemId(item);
+
+            if (first.TryGetValue(id, out Rect existing))
+            {
+                preceding = existing;
+            }
+            else if (newIds.Contains(id) && preceding is { } origin && last.TryGetValue(id, out Rect target))
+            {
+                spawnOffsets[id] = origin.Position - target.Position;
+            }
+        }
+
+        List<Task> animations = CreateAnimations(context, first, removedItems, deleteOverlays, newIds);
+        animations.Add(MotionAnimator.AnimateAppendBatchAsync(context,
+            context.Items.Where(item => newIds.Contains(context.GetItemId(item))).ToArray(), spawnOffsets));
+        await Task.WhenAll(animations);
     }
 
     private List<Task> CreateAnimations(
         GalleryOperationCoordinator context,
         Dictionary<Guid, Rect> first,
         IEnumerable<(Control Control, Rect Rect)> removedItems,
-        GalleryAnimationTracker deleteOverlays)
+        GalleryAnimationTracker deleteOverlays,
+        IReadOnlySet<Guid> newIds)
     {
-        HashSet<Guid> newIds = [];
         List<Task> animations =
         [
             MotionAnimator.AnimateLayoutShiftAsync(context, first, newIds)

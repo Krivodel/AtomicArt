@@ -28,7 +28,7 @@ public sealed class GalleryOrderTimestampNormalizer
                 ? _timestampPolicy.EnsureNewer(
                     candidateTimestampUtc,
                     olderTimestampUtc.Value)
-                : _timestampPolicy.Normalize(candidateTimestampUtc);
+                : GalleryOrderTimestampPolicy.ToUtc(candidateTimestampUtc);
 
             if (item.GalleryOrderTimestampUtc != normalizedTimestampUtc)
             {

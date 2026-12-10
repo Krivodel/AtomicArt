@@ -24,9 +24,10 @@ internal sealed class GalleryMotionAnimator
 
     internal Task AnimateAppendBatchAsync(
         GalleryOperationCoordinator context,
-        IReadOnlyList<object> batch)
+        IReadOnlyList<object> batch,
+        IReadOnlyDictionary<Guid, Vector>? spawnOffsets = null)
     {
-        return _appendAnimator.AnimateAppendBatchAsync(context, batch);
+        return _appendAnimator.AnimateAppendBatchAsync(context, batch, spawnOffsets);
     }
 
     internal Task AnimateLayoutShiftAsync(
