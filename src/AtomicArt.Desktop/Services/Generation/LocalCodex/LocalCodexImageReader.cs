@@ -1,5 +1,7 @@
 using System.Text.Json;
 
+using ImageMagick;
+
 using AtomicArt.Contracts.Generation;
 using AtomicArt.Desktop.Services.Paths;
 
@@ -39,7 +41,7 @@ public sealed class LocalCodexImageReader
 
         if (turn.Images.Count == 1)
         {
-            return await ReadImageAsync(home, turn.ThreadId, turn.Images[0], ct).ConfigureAwait(false);
+            return await ReadImageAsync(home, turn, turn.Images[0], ct).ConfigureAwait(false);
         }
 
         try
@@ -49,7 +51,7 @@ public sealed class LocalCodexImageReader
 
             foreach (JsonElement image in turn.Images)
             {
-                byte[] bytes = await ReadImageAsync(home, turn.ThreadId, image, ct).ConfigureAwait(false);
+                byte[] bytes = await ReadImageAsync(home, turn, image, ct).ConfigureAwait(false);
                 totalBytes += bytes.Length;
 
                 if (totalBytes > LocalCodexImageLimits.MaximumImageBytes)
@@ -62,7 +64,7 @@ public sealed class LocalCodexImageReader
             }
 
             using MemoryStream output = new();
-            await images.CopyToAsync(output, LocalCodexImageLimits.MaximumImageBytes, ct).ConfigureAwait(false);
+            await images.CopyToAsync(output, ct).ConfigureAwait(false);
 
             return output.ToArray();
         }
@@ -72,7 +74,32 @@ public sealed class LocalCodexImageReader
         }
     }
 
-    private async Task<byte[]> ReadImageAsync(string home, string threadId, JsonElement image, CancellationToken ct)
+    internal async Task<EncodedGenerationImage?> ReadResultAsync(
+        string home, LocalCodexTurnResult turn, IGenerationImageFormatRegistry formats, CancellationToken ct)
+    {
+        byte[]? bytes = await ReadAsync(home, turn, ct).ConfigureAwait(false);
+
+        if (bytes is null)
+        {
+            return null;
+        }
+
+        IGenerationImageFormat format = formats.Formats.FirstOrDefault(candidate => candidate.MatchesSignature(bytes))
+            ?? throw CreateInvalidImageException();
+
+        try
+        {
+            using MemoryStream source = new(bytes, writable: false);
+            MagickImageInfo info = new(source);
+            return new EncodedGenerationImage(bytes, format.ContentType, format.Extension, checked((int)info.Width), checked((int)info.Height));
+        }
+        catch (MagickException exception)
+        {
+            throw CreateInvalidImageException(exception);
+        }
+    }
+
+    private async Task<byte[]> ReadImageAsync(string home, LocalCodexTurnResult turn, JsonElement image, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
 
@@ -92,7 +119,21 @@ public sealed class LocalCodexImageReader
             }
         }
 
-        if (!Guid.TryParse(threadId, out _)
+        if (image.TryGetProperty("imageFileIndex", out JsonElement fileIndex))
+        {
+            if (fileIndex.ValueKind != JsonValueKind.Number
+                || !fileIndex.TryGetInt32(out int index) || index < 0 || index >= turn.ImageFilePaths.Count)
+            {
+                throw CreateInvalidImageException();
+            }
+
+            string filePath = turn.ImageFilePaths[index];
+            string fileDirectory = Path.GetDirectoryName(filePath)
+                ?? throw CreateInvalidImageException();
+            return await ReadFileAsync(filePath, fileDirectory, ct).ConfigureAwait(false);
+        }
+
+        if (!Guid.TryParse(turn.ThreadId, out _)
             || !image.TryGetProperty("savedPath", out JsonElement savedPath)
             || savedPath.ValueKind != JsonValueKind.String
             || savedPath.GetString() is not { Length: > 0 } path
@@ -101,8 +142,12 @@ public sealed class LocalCodexImageReader
             throw CreateInvalidImageException();
         }
 
-        string directory = LocalCodexAppServer.GetGeneratedImageDirectory(home, threadId);
+        string directory = LocalCodexAppServer.GetGeneratedImageDirectory(home, turn.ThreadId);
+        return await ReadFileAsync(path, directory, ct).ConfigureAwait(false);
+    }
 
+    private async Task<byte[]> ReadFileAsync(string path, string directory, CancellationToken ct)
+    {
         if (!_streams.TryOpenExistingFileForRead(
             path, new[] { directory }, directory, UntrustedImagePath, out FileStream? stream, out _)
             || stream is null)

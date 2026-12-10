@@ -73,11 +73,11 @@ public sealed class ImageGenerationApiClientTests
     }
 
     [Fact]
-    public async Task CreateGenerationAsync_WithMultipleImages_SavesOnePngAtlas()
+    public async Task CreateGenerationAsync_WithMultipleImages_SavesOneTiff()
     {
         using TemporaryDirectory directory = new(
             typeof(ImageGenerationApiClientTests),
-            nameof(CreateGenerationAsync_WithMultipleImages_SavesOnePngAtlas));
+            nameof(CreateGenerationAsync_WithMultipleImages_SavesOneTiff));
         AtomicArtDataPathProvider pathProvider = new(directory.DirectoryPath);
         GenerationStreamingResultStore resultStore = new(
             pathProvider,
@@ -109,14 +109,15 @@ public sealed class ImageGenerationApiClientTests
 
         string imagePath = batch.Items.Should().ContainSingle().Which.ImagePath
             ?? throw new InvalidOperationException("Generated atlas path is missing.");
-        Path.GetExtension(imagePath).Should().Be(".png");
+        Path.GetExtension(imagePath).Should().Be(GeneratedImageTiff.Extension);
         Directory.GetFiles(pathProvider.ArtDirectory).Should().Equal(imagePath);
-        using SKBitmap atlas = SKBitmap.Decode(await File.ReadAllBytesAsync(imagePath));
+        byte[] container = await File.ReadAllBytesAsync(imagePath);
+        using SKBitmap firstPage = TiffTestImages.DecodePage(container, 1);
+        using SKBitmap secondPage = TiffTestImages.DecodePage(container, 2);
         using SKBitmap original = SKBitmap.Decode(first);
-        atlas.Width.Should().Be(2);
-        atlas.Height.Should().Be(1);
-        atlas.GetPixel(0, 0).Should().Be(original.GetPixel(0, 0));
-        atlas.GetPixel(1, 0).Should().Be(SKColors.Blue);
+        firstPage.Width.Should().Be(1);
+        firstPage.GetPixel(0, 0).Should().Be(original.GetPixel(0, 0));
+        secondPage.GetPixel(0, 0).Should().Be(SKColors.Blue);
     }
 
     [Fact]

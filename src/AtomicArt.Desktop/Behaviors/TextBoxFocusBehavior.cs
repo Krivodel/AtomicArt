@@ -86,7 +86,8 @@ public static class TextBoxFocusBehavior
     {
         if ((GetAutoFocus(textBox) || GetFocusOnClear(textBox))
             && textBox.IsEffectivelyVisible
-            && textBox.IsEnabled)
+            && textBox.IsEnabled
+            && TopLevel.GetTopLevel(textBox) is not Window { IsActive: false })
         {
             textBox.Focus();
 

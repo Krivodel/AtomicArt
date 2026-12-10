@@ -173,6 +173,24 @@ internal sealed class LocalCodexInputPreparation : IDisposable
 
     private async Task AddImageAsync(GenerationReference reference, CancellationToken ct)
     {
+        if (string.Equals(reference.ContentType, GeneratedImageTiff.ContentType, StringComparison.OrdinalIgnoreCase))
+        {
+            AttachedImageDto container = await _references.LoadAsync(reference, ct).ConfigureAwait(false)
+                ?? throw new GenerationAttemptException("A Codex conversation image is unavailable.",
+                    GenerationProtocolErrorCodes.InvalidParameters, false);
+            IReadOnlyList<AttachedImageDto> pages = await Task.Run(
+                () => GeneratedImageTiff.ExtractPages(container, ct), ct).ConfigureAwait(false);
+            IReadOnlyList<GenerationReference> expanded = await _references.SaveAsync(_leaseId, pages, ct).ConfigureAwait(false);
+            await _references.RetainReadPathsAsync(_leaseId, expanded, ct).ConfigureAwait(false);
+
+            foreach (GenerationReference page in expanded)
+            {
+                await AddImageAsync(page, ct).ConfigureAwait(false);
+            }
+
+            return;
+        }
+
         if (!_files.TryGetValue(reference.Hash, out string? path))
         {
             path = await _references.GetExistingFilePathAsync(reference, ct).ConfigureAwait(false)

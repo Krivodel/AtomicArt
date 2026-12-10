@@ -8,6 +8,8 @@ using AtomicArt.Desktop.Services.Gallery.Thumbnails;
 using AtomicArt.Desktop.Services.UiAnimation;
 using AtomicArt.Desktop.Views.Gallery;
 
+using AtomicArt.Desktop.Tests.Services.Gallery.Thumbnails;
+
 namespace AtomicArt.Desktop.Tests.Services.Gallery;
 
 internal static class AnimatedGallerySceneTestFactory
@@ -64,7 +66,8 @@ internal static class AnimatedGallerySceneTestFactory
             new(
                 NullLogger<GalleryPreviewBitmapLoader>.Instance,
                 TestApiConfiguration.CreateGalleryThumbnailSpecification(),
-                TestApiConfiguration.CreateGalleryOptionsWrapper());
+                TestApiConfiguration.CreateGalleryOptionsWrapper(),
+                TiffAtlasPreviewCacheTestFactory.Create());
         GalleryPreviewBitmapProvider previewBitmapProvider = new(
             previewBitmapLoader,
             NullLogger<GalleryPreviewBitmapProvider>.Instance,

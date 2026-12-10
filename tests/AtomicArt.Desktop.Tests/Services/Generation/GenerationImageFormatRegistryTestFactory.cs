@@ -10,7 +10,8 @@ internal static class GenerationImageFormatRegistryTestFactory
         [
             new JpegGenerationImageFormat(),
             new PngGenerationImageFormat(),
-            new WebpGenerationImageFormat()
+            new WebpGenerationImageFormat(),
+            new TiffGenerationImageFormat()
         ];
 
         return new GenerationImageFormatRegistry(formats);

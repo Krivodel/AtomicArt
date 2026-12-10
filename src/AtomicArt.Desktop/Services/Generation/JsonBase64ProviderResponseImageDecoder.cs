@@ -99,7 +99,7 @@ public sealed class JsonBase64ProviderResponseImageDecoder
 
             bool hasImage = state.Complete();
             await state.FlushAsync(images, ct).ConfigureAwait(false);
-            await images.CopyToAsync(imageDestination, _maximumImageBytes, ct).ConfigureAwait(false);
+            await images.CopyToAsync(imageDestination, ct).ConfigureAwait(false);
             await imageDestination.FlushAsync(ct).ConfigureAwait(false);
 
             if (hasImage)
@@ -108,7 +108,7 @@ public sealed class JsonBase64ProviderResponseImageDecoder
 
                 if (images.Count > 1)
                 {
-                    result.SetContentType(GenerationImageContentTypes.Png);
+                    result.SetContentType(GeneratedImageTiff.ContentType);
                 }
             }
         }

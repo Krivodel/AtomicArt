@@ -41,6 +41,7 @@ public sealed class DesktopTypeDiscoveryTests
         implementationTypes.Should().Equal(
             typeof(JpegGenerationImageFormat),
             typeof(PngGenerationImageFormat),
+            typeof(TiffGenerationImageFormat),
             typeof(WebpGenerationImageFormat));
     }
 }

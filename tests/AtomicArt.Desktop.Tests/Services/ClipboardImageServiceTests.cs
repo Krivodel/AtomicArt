@@ -4,9 +4,12 @@ using Avalonia.Platform.Storage;
 using FluentAssertions;
 using Moq;
 using Xunit;
+using SkiaSharp;
 
 using AtomicArt.Contracts.Generation;
 using AtomicArt.Desktop.Services;
+using AtomicArt.Desktop.Tests.Services.Gallery.Thumbnails;
+using AtomicArt.Desktop.Tests.Services.Generation;
 using AtomicArt.Tests.Common;
 using Pica.Viewer.Services;
 
@@ -19,6 +22,37 @@ public sealed class ClipboardImageServiceTests
 
     private static readonly byte[] PngContent = GenerationImageFileSignatures.Png.ToArray();
     private static readonly byte[] JpegContent = GenerationImageFileSignatures.Jpeg.ToArray();
+
+    [Fact]
+    public async Task SetImageAsync_WithTiff_CopiesFullSizePngAtlas()
+    {
+        using TemporaryDirectory files = new(typeof(ClipboardImageServiceTests), nameof(SetImageAsync_WithTiff_CopiesFullSizePngAtlas));
+        string source = Path.Combine(files.DirectoryPath, "collection.tiff");
+        await File.WriteAllBytesAsync(source, await TiffTestImages.CreateAsync(
+            EncodedImageTestData.Create(3, 2, SKColors.Red), EncodedImageTestData.Create(1, 4, SKColors.Blue)));
+        Mock<IClipboard> clipboard = new();
+        Mock<IStorageProvider> storage = new();
+        Mock<IClipboardImageCopier> copier = new();
+        string copied = string.Empty;
+        copier.Setup(value => value.CopyFileAsync(It.IsAny<string>(), clipboard.Object, storage.Object, CancellationToken.None))
+            .Callback((string path, IClipboard _, IStorageProvider _, CancellationToken _) => copied = path)
+            .Returns(Task.CompletedTask);
+        ClipboardImageService service = new(new AttachedImageFileReader(new AttachedImageSignatureValidator()),
+            new StubPlatformClipboardImageReader(fallbackInput: null),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<ClipboardImageService>.Instance,
+            copier.Object, TiffAtlasPreviewCacheTestFactory.Create(files.DirectoryPath));
+        service.Attach(clipboard.Object, storage.Object);
+
+        await service.SetImageAsync(source, CancellationToken.None);
+
+        Path.GetExtension(copied).Should().Be(GenerationImageFileFormats.PngExtension);
+        using SKBitmap atlas = SKBitmap.Decode(copied);
+        atlas.Width.Should().Be(6);
+        atlas.Height.Should().Be(4);
+        atlas.GetPixel(0, 0).Should().Be(SKColors.Red);
+        atlas.GetPixel(3, 0).Should().Be(SKColors.Blue);
+        atlas.GetPixel(2, 3).Alpha.Should().Be(0);
+    }
 
     [Fact]
     public async Task SetImageAsync_WithImagePath_DelegatesToPicaCopier()
@@ -37,7 +71,8 @@ public sealed class ClipboardImageServiceTests
             new AttachedImageFileReader(new AttachedImageSignatureValidator()),
             new StubPlatformClipboardImageReader(fallbackInput: null),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<ClipboardImageService>.Instance,
-            copierMock.Object);
+            copierMock.Object,
+            TiffAtlasPreviewCacheTestFactory.Create());
         service.Attach(clipboardMock.Object, storageProviderMock.Object);
 
         await service.SetImageAsync("source.jpg", CancellationToken.None);
@@ -316,7 +351,8 @@ public sealed class ClipboardImageServiceTests
             new AttachedImageFileReader(new AttachedImageSignatureValidator()),
             fallbackReader,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<ClipboardImageService>.Instance,
-            new Mock<IClipboardImageCopier>().Object);
+            new Mock<IClipboardImageCopier>().Object,
+            TiffAtlasPreviewCacheTestFactory.Create());
         service.Attach(clipboardMock.Object, new Mock<IStorageProvider>().Object);
 
         return service;

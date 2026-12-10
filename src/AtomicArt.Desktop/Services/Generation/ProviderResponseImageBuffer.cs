@@ -27,7 +27,7 @@ internal sealed class ProviderResponseImageBuffer : IAsyncDisposable
         _currentImage = null;
     }
 
-    public async Task CopyToAsync(Stream destination, long maximumBytes, CancellationToken ct)
+    public async Task CopyToAsync(Stream destination, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(destination);
 
@@ -41,7 +41,7 @@ internal sealed class ProviderResponseImageBuffer : IAsyncDisposable
         if (_images.Count > 1)
         {
             await Task.Run(
-                () => GeneratedImageAtlas.WriteAsync(_images, destination, maximumBytes, ct),
+                () => GeneratedImageTiff.WriteAsync(_images, destination, ct),
                 ct)
                 .ConfigureAwait(false);
         }

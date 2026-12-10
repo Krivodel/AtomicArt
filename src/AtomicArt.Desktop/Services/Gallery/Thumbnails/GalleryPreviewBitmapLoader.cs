@@ -4,6 +4,7 @@ using Microsoft.Extensions.Options;
 using Avalonia.Media.Imaging;
 
 using AtomicArt.Desktop.Services.Imaging;
+using AtomicArt.Desktop.Services.Generation;
 
 namespace AtomicArt.Desktop.Services.Gallery.Thumbnails;
 
@@ -12,14 +13,17 @@ internal sealed class GalleryPreviewBitmapLoader : IGalleryPreviewBitmapLoader
     private readonly ILogger<GalleryPreviewBitmapLoader> _logger;
     private readonly int _thumbnailShortSidePixels;
     private readonly SemaphoreSlim _decodeSemaphore;
+    private readonly TiffAtlasPreviewCache _collections;
 
     public GalleryPreviewBitmapLoader(
         ILogger<GalleryPreviewBitmapLoader> logger,
         GalleryThumbnailSpecification specification,
-        IOptions<GalleryOptions> options)
+        IOptions<GalleryOptions> options,
+        TiffAtlasPreviewCache collections)
     {
         ArgumentNullException.ThrowIfNull(specification);
         ArgumentNullException.ThrowIfNull(options);
+        _collections = collections ?? throw new ArgumentNullException(nameof(collections));
 
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _thumbnailShortSidePixels = specification.ShortSidePixels;
@@ -35,6 +39,11 @@ internal sealed class GalleryPreviewBitmapLoader : IGalleryPreviewBitmapLoader
 
         try
         {
+            if (GeneratedImageTiff.IsTiffFile(imagePath))
+            {
+                imagePath = await _collections.GetPreviewAsync(imagePath, ct).ConfigureAwait(false);
+            }
+
             return await Task
                 .Run(() => Decode(imagePath, ct), ct)
                 .ConfigureAwait(false);

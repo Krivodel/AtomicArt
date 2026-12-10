@@ -158,6 +158,16 @@ internal sealed class PicaViewerSession : IViewerActionDispatcher, IAsyncDisposa
             && _attachImageInputsCommand is not null;
     }
 
+    public bool RequiresDisplayedImage(PicaActionDefinition action, PicaImageItem item)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        ArgumentNullException.ThrowIfNull(item);
+
+        return GeneratedImageTiff.IsTiffFile(item.FilePath)
+            && (CanDispatchAttach(action)
+                || string.Equals(action.Id, AtomicArtPicaActions.OpenDlss5Id, StringComparison.Ordinal));
+    }
+
     public string GetCurrentImageActionDisplayName(
         PicaActionDefinition action,
         PicaImageItem item)
@@ -245,13 +255,10 @@ internal sealed class PicaViewerSession : IViewerActionDispatcher, IAsyncDisposa
             return;
         }
 
-        string fullPath = Path.GetFullPath(item.FilePath);
+        string? fullPath = GetAvailableImagePath(item);
 
-        if ((!_allowedImagePaths.Contains(fullPath)) || (!File.Exists(fullPath)))
+        if (fullPath is null)
         {
-            _dependencies.Logger.LogWarning(
-                "Embedded Pica rejected an unavailable current-image action for item {ItemId}",
-                item.Id);
             return;
         }
 
@@ -449,10 +456,9 @@ internal sealed class PicaViewerSession : IViewerActionDispatcher, IAsyncDisposa
         string trustedPath = _dependencies.TrustedImageFileService.GetTrustedImagePath(
             source.ImagePath,
             source.ModelId);
-        string? trustedThumbnailPath =
-            _dependencies.TrustedImageFileService.GetTrustedImagePathOrDefault(
-                source.ThumbnailPath,
-                source.ModelId);
+        string? trustedThumbnailPath = _dependencies.TrustedImageFileService.GetTrustedImagePathOrDefault(
+            source.ThumbnailPath,
+            source.ModelId);
 
         return new PicaImageItem(
             itemId,
@@ -540,15 +546,27 @@ internal sealed class PicaViewerSession : IViewerActionDispatcher, IAsyncDisposa
             item.Id);
     }
 
-    private async Task DispatchOpenDlss5Async(PicaImageItem item, CancellationToken ct)
+    private string? GetAvailableImagePath(PicaImageItem item)
     {
         string fullPath = Path.GetFullPath(item.FilePath);
 
         if ((!_allowedImagePaths.Contains(fullPath)) || (!File.Exists(fullPath)))
         {
             _dependencies.Logger.LogWarning(
-                "Embedded Pica rejected DLSS 5 action for unavailable image {ItemId}",
+                "Embedded Pica rejected an action for unavailable image {ItemId}",
                 item.Id);
+            return null;
+        }
+
+        return fullPath;
+    }
+
+    private async Task DispatchOpenDlss5Async(PicaImageItem item, CancellationToken ct)
+    {
+        string? fullPath = GetAvailableImagePath(item);
+
+        if (fullPath is null)
+        {
             return;
         }
 

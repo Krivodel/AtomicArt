@@ -1,6 +1,9 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
 
@@ -76,6 +79,7 @@ public partial class GenerationPreviewControl : UserControl
     public GenerationPreviewControl()
     {
         InitializeComponent();
+        PreviewImage.PropertyChanged += OnPreviewImagePropertyChanged;
         _previewExpansionController = new GenerationPreviewExpansionController(
             this,
             PreviewExpansionHost,
@@ -416,6 +420,18 @@ public partial class GenerationPreviewControl : UserControl
         PreviewImage.Source = null;
         _previewBitmapLease?.Dispose();
         _previewBitmapLease = null;
+    }
+
+    private void OnPreviewImagePropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs change)
+    {
+        if (change.Property == Image.SourceProperty)
+        {
+            bool hasTransparency = PreviewImage.Source is Bitmap bitmap && bitmap.AlphaFormat != AlphaFormat.Opaque;
+            PreviewSurface.Classes.Set("has-transparency", hasTransparency);
+            RenderOptions.SetBitmapInterpolationMode(PreviewSurface,
+                hasTransparency ? BitmapInterpolationMode.None : BitmapInterpolationMode.Unspecified);
+            RenderOptions.SetEdgeMode(PreviewSurface, hasTransparency ? EdgeMode.Aliased : EdgeMode.Unspecified);
+        }
     }
 
     private void PresentPreviewBitmap(GalleryPreviewBitmapLease lease)

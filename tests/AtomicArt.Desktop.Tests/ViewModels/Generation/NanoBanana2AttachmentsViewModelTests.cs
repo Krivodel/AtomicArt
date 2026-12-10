@@ -1,4 +1,5 @@
 using FluentAssertions;
+using SkiaSharp;
 using Xunit;
 
 using AtomicArt.Contracts.Generation;
@@ -13,6 +14,52 @@ namespace AtomicArt.Desktop.Tests.ViewModels.Generation;
 public sealed class NanoBanana2AttachmentsViewModelTests
 {
     private const string PanelId = "panel";
+
+    [Fact]
+    public async Task AttachInputsAsync_WithTiff_AttachesFirstAtlasPageAsOneImage()
+    {
+        NanoBanana2AttachmentsViewModel viewModel = CreateViewModel();
+        SKColor translucent = new(20, 40, 60, 77);
+        byte[] content = await TiffTestImages.CreateAsync(EncodedImageTestData.Create(3, 2, SKColors.Red),
+            EncodedImageTestData.Create(1, 4, translucent));
+        int pendingCount = 0;
+        viewModel.AttachmentStateChanged += (_, change) =>
+        {
+            if (change.Kind == AttachmentStateChangeKind.PendingAdded)
+            {
+                pendingCount++;
+            }
+        };
+
+        await AttachImagesAsync(viewModel, CreateModel(),
+            new[] { new AttachedImageDto("result.tiff", GeneratedImageTiff.ContentType, content) });
+
+        AttachedImageDto image = viewModel.GetAttachedImageDtos().Should().ContainSingle().Subject;
+        image.FileName.Should().Be("result.png");
+        image.ContentType.Should().Be(GenerationImageContentTypes.Png);
+        pendingCount.Should().Be(1);
+        using SKBitmap atlas = SKBitmap.Decode(image.Content);
+        atlas.Width.Should().Be(6);
+        atlas.Height.Should().Be(4);
+        atlas.GetPixel(0, 0).Should().Be(SKColors.Red);
+        atlas.GetPixel(3, 0).Alpha.Should().Be(translucent.Alpha);
+        viewModel.HasPendingAttachments.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task AttachInputsAsync_WithManyTiffPages_ConsumesOneAttachmentSlot()
+    {
+        NanoBanana2AttachmentsViewModel viewModel = CreateViewModel();
+        ImageModelOption model = CreateModel();
+        await AttachImagesAsync(viewModel, model, new[] { GenerationImageTestData.CreateAttachedImage("existing.png") });
+        byte[] content = await TiffTestImages.CreateAsync(Enumerable.Repeat(
+            EncodedImageTestData.Create(1, 1, SKColors.Red), model.MaxAttachedImages).ToArray());
+
+        await AttachImagesAsync(viewModel, model,
+            new[] { new AttachedImageDto("result.tiff", GeneratedImageTiff.ContentType, content) });
+
+        viewModel.GetAttachedImageDtos().Select(image => image.FileName).Should().Equal("existing.png", "result.png");
+    }
 
     [Fact]
     public async Task AttachInputsAsync_WithExistingImages_AppendsNewImagesToEnd()

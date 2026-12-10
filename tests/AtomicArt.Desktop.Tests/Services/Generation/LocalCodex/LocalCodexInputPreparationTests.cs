@@ -2,6 +2,7 @@ using System.Text.Json;
 
 using FluentAssertions;
 using Moq;
+using SkiaSharp;
 using Xunit;
 
 using AtomicArt.Contracts.Generation;
@@ -17,6 +18,36 @@ namespace AtomicArt.Desktop.Tests.Services.Generation.LocalCodex;
 public sealed class LocalCodexInputPreparationTests
 {
     private static readonly DateTime TimestampUtc = new(2026, 11, 24, 12, 0, 0, DateTimeKind.Utc);
+
+    [Fact]
+    public async Task PrepareAsync_WithTiffHistory_PassesEachPageAsSeparatePngToCodex()
+    {
+        using TemporaryDirectory files = new(typeof(LocalCodexInputPreparationTests),
+            nameof(PrepareAsync_WithTiffHistory_PassesEachPageAsSeparatePngToCodex));
+        GenerationReferenceStore store = GenerationReferenceStoreTests.CreateStore(files.DirectoryPath);
+        byte[] content = await TiffTestImages.CreateAsync(
+            EncodedImageTestData.Create(3, 2, SKColors.Red), EncodedImageTestData.Create(1, 4, SKColors.Blue));
+        Guid owner = Guid.Parse("11111111-1111-1111-1111-111111111111");
+        IReadOnlyList<GenerationReference> saved = await store.SaveAsync(owner,
+            new[] { new AttachedImageDto("result.tiff", GeneratedImageTiff.ContentType, content) }, CancellationToken.None);
+        GenerationChatHistory history = new(new[] { new GenerationChatMessage(true, "Result", TimestampUtc, saved) });
+        using LocalCodexInputPreparation preparation = new(store,
+            GenerationImageFormatRegistryTestFactory.Create(), TestLocalizationTextProvider.Default);
+
+        await preparation.PrepareAsync(CreateRequest(), history, CancellationToken.None);
+
+        JsonElement inputs = JsonSerializer.SerializeToElement(preparation.Inputs);
+        string[] paths = inputs.EnumerateArray().Where(input => input.GetProperty("type").GetString() == "localImage")
+            .Select(input => input.GetProperty("path").GetString() ?? string.Empty).ToArray();
+        paths.Should().HaveCount(2).And.OnlyContain(path => path.EndsWith(".png", StringComparison.Ordinal));
+        using SKBitmap first = SKBitmap.Decode(paths[0]);
+        using SKBitmap second = SKBitmap.Decode(paths[1]);
+        first.Width.Should().Be(3);
+        first.GetPixel(0, 0).Should().Be(SKColors.Red);
+        second.Height.Should().Be(4);
+        second.GetPixel(0, 0).Should().Be(SKColors.Blue);
+        store.Release(owner);
+    }
 
     [Fact]
     public async Task PrepareAsync_WithPersistedAtlas_PreservesEveryOriginalPromptWithoutEmbeddingImageBytes()

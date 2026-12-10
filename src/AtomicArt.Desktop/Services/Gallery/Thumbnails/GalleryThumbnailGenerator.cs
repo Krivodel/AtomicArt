@@ -4,6 +4,9 @@ using Avalonia;
 
 using SkiaSharp;
 
+using AtomicArt.Contracts.Generation;
+using AtomicArt.Desktop.Services.Generation;
+
 namespace AtomicArt.Desktop.Services.Gallery.Thumbnails;
 
 public sealed class GalleryThumbnailGenerator : IGalleryThumbnailGenerator
@@ -14,6 +17,7 @@ public sealed class GalleryThumbnailGenerator : IGalleryThumbnailGenerator
     private readonly GalleryThumbnailSizeCalculator _sizeCalculator;
     private readonly long _maximumSourceImageBytes;
     private readonly SemaphoreSlim _creationSemaphore;
+    private readonly int _shortSidePixels;
 
     public GalleryThumbnailGenerator(
         GalleryThumbnailImageFormat thumbnailImageFormat,
@@ -29,12 +33,13 @@ public sealed class GalleryThumbnailGenerator : IGalleryThumbnailGenerator
         _thumbnailImageFormat = thumbnailImageFormat;
         _sizeCalculator = sizeCalculator;
         _maximumSourceImageBytes = specification.MaximumSourceImageBytes;
+        _shortSidePixels = specification.ShortSidePixels;
         _creationSemaphore = new SemaphoreSlim(
             options.Value.MaximumThumbnailCreationConcurrency,
             options.Value.MaximumThumbnailCreationConcurrency);
     }
 
-    public async Task<byte[]> CreateThumbnailAsync(string imagePath, CancellationToken ct)
+    public async Task<GalleryThumbnailResult> CreateThumbnailAsync(string imagePath, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(imagePath);
         await _creationSemaphore.WaitAsync(ct).ConfigureAwait(false);
@@ -65,12 +70,18 @@ public sealed class GalleryThumbnailGenerator : IGalleryThumbnailGenerator
         }
     }
 
-    private byte[] CreateThumbnail(string imagePath, CancellationToken ct)
+    private GalleryThumbnailResult CreateThumbnail(string imagePath, CancellationToken ct)
     {
         EnsureSourceImageSizeIsAllowed(imagePath);
         ct.ThrowIfCancellationRequested();
 
         using FileStream sourceStream = File.OpenRead(imagePath);
+        if (GeneratedImageTiff.IsTiffFile(imagePath))
+        {
+            using SKData encoded = GeneratedImageTiff.CreateAtlasPng(sourceStream, _shortSidePixels, ct);
+            return new GalleryThumbnailResult(encoded.ToArray(), GenerationImageFileFormats.PngExtension);
+        }
+
         using SKImage sourceImage = SKImage.FromEncodedData(sourceStream)
             ?? throw new InvalidDataException(
                 "Thumbnail source image format is not supported.");
@@ -94,12 +105,15 @@ public sealed class GalleryThumbnailGenerator : IGalleryThumbnailGenerator
         canvas.Flush();
         ct.ThrowIfCancellationRequested();
         using SKImage thumbnailImage = SKImage.FromBitmap(thumbnailBitmap);
+        using SKPixmap thumbnailPixels = thumbnailBitmap.PeekPixels();
+        bool preserveAlpha = !thumbnailPixels.ComputeIsOpaque();
         using SKData encodedImage = thumbnailImage.Encode(
-            _thumbnailImageFormat.EncodedFormat,
+            preserveAlpha ? SKEncodedImageFormat.Png : _thumbnailImageFormat.EncodedFormat,
             _thumbnailImageFormat.EncodingQuality)
             ?? throw new InvalidOperationException(
                 "Thumbnail image could not be encoded.");
 
-        return encodedImage.ToArray();
+        return new GalleryThumbnailResult(encodedImage.ToArray(),
+            preserveAlpha ? GenerationImageFileFormats.PngExtension : _thumbnailImageFormat.Extension);
     }
 }

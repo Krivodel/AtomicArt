@@ -92,7 +92,7 @@ public sealed class LocalCodexSkillReferenceTool
             || arguments.EnumerateObject().Any(property => property.Name != "path")
             || LocalCodexProtocol.GetOptionalString(arguments, "path") is not { } path || string.IsNullOrWhiteSpace(path))
         {
-            return CreateResult(false, "Provide a JSON object with a non-empty path string.");
+            return LocalCodexToolResult.Create(false, "Provide a JSON object with a non-empty path string.");
         }
 
         try
@@ -103,17 +103,8 @@ public sealed class LocalCodexSkillReferenceTool
         {
             _logger.LogWarning(exception, "Could not read the selected Codex skill reference document.");
 
-            return CreateResult(false, exception is InvalidDataException ? DocumentTooLargeMessage : UnavailableMessage);
+            return LocalCodexToolResult.Create(false, exception is InvalidDataException ? DocumentTooLargeMessage : UnavailableMessage);
         }
-    }
-
-    private static JsonElement CreateResult(bool success, string text)
-    {
-        return JsonSerializer.SerializeToElement(new
-        {
-            success,
-            contentItems = new[] { new { type = "inputText", text } }
-        });
     }
 
     private async Task<JsonElement> ReadReferenceAsync(string skillPath, string path, CancellationToken ct)
@@ -123,7 +114,7 @@ public sealed class LocalCodexSkillReferenceTool
 
         if (skillDirectory is null || (Path.IsPathRooted(path) && !Path.IsPathFullyQualified(path)))
         {
-            return CreateResult(false, UnavailableMessage);
+            return LocalCodexToolResult.Create(false, UnavailableMessage);
         }
 
         string references = Path.Combine(skillDirectory, ReferencesDirectoryName);
@@ -132,12 +123,12 @@ public sealed class LocalCodexSkillReferenceTool
         if (!string.Equals(Path.GetExtension(fullPath), ".md", StringComparison.OrdinalIgnoreCase)
             || !TrustedPathGuard.IsInsideDirectory(references, fullPath))
         {
-            return CreateResult(false, "Only Markdown files inside the selected skill's references directory are available.");
+            return LocalCodexToolResult.Create(false, "Only Markdown files inside the selected skill's references directory are available.");
         }
 
         string content = await ReadDocumentAsync(fullPath, references, skillDirectory, ct).ConfigureAwait(false);
 
-        return CreateResult(true, content);
+        return LocalCodexToolResult.Create(true, content);
     }
 
     private async Task<string> ReadDocumentAsync(

@@ -30,6 +30,7 @@
     <AvaloniaResource Include="Assets\AppIcon.ico" />
     <AvaloniaResource Include="Assets\AspectRatioHint.png" />
     <AvaloniaResource Include="Assets\DropIcon.png" />
+    <AvaloniaResource Include="Assets\TransparencyCheckerboard.png" />
     <AvaloniaResource Include="Assets\Notification.mp3" />
   </ItemGroup>
 
@@ -45,6 +46,7 @@
     <PackageReference Include="CommunityToolkit.Mvvm" />
     <PackageReference Include="Krivodeling.Localization.Avalonia" />
     <PackageReference Include="Lang.Avalonia" />
+    <PackageReference Include="Magick.NET-Q8-AnyCPU" />
     <PackageReference Include="Microsoft.AspNetCore.WebUtilities" />
     <PackageReference Include="Microsoft.Extensions.Configuration.Json" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />

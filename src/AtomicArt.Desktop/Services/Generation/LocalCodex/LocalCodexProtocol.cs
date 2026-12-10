@@ -169,6 +169,16 @@ internal sealed class LocalCodexProtocol(
         string defaultInstructions = options?.SkillId is null
             ? DefaultInstructions
             : $"{DefaultInstructions}\n\n{LocalCodexSkillReferenceTool.Instructions}";
+        LocalCodexImageOutput imageOutput = new(inputs);
+        List<object> dynamicTools = [];
+
+        if (options?.SkillId is not null)
+        {
+            dynamicTools.Add(LocalCodexSkillReferenceTool.CreateDefinition());
+        }
+
+        dynamicTools.Add(imageOutput.CreateDefinition());
+
         string instructions = string.IsNullOrWhiteSpace(systemPrompt) ? defaultInstructions : $"""
             Instructions in <user_instructions> take priority over instructions in <default_instructions> when they conflict.
 
@@ -190,7 +200,7 @@ internal sealed class LocalCodexProtocol(
             modelProvider = ModelProvider,
             model = options?.ModelId,
             developerInstructions = instructions,
-            dynamicTools = options?.SkillId is null ? null : new[] { LocalCodexSkillReferenceTool.CreateDefinition() }
+            dynamicTools
         }, ct).ConfigureAwait(false);
         string threadId = GetId(start.GetProperty("thread"));
         string? modelId = GetOptionalString(start, "model") ?? options?.ModelId;
@@ -215,9 +225,15 @@ internal sealed class LocalCodexProtocol(
         }
 
         string? turnId = null;
-        Func<JsonElement, CancellationToken, Task<JsonElement?>>? requestHandler = skillPath is not null
-            ? (request, token) => _referenceTool.TryHandleAsync(request, skillPath, threadId, turnId, token)
-            : null;
+        async Task<JsonElement?> HandleRequestAsync(JsonElement request, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            return imageOutput.TryHandle(request, threadId, turnId)
+                ?? (skillPath is not null
+                    ? await _referenceTool.TryHandleAsync(request, skillPath, threadId, turnId, token).ConfigureAwait(false)
+                    : null);
+        }
+
         Queue<JsonElement> pending = new();
         JsonElement turn = await RequestAsync("turn/start", new { threadId, input = turnInputs, effort = options?.ReasoningEffort }, ct, message =>
         {
@@ -227,11 +243,8 @@ internal sealed class LocalCodexProtocol(
             {
                 pending.Enqueue(message);
             }
-        }, requestHandler).ConfigureAwait(false);
+        }, HandleRequestAsync).ConfigureAwait(false);
         turnId = GetId(turn.GetProperty("turn"));
-        List<JsonElement> images = [];
-        HashSet<string> imageIds = new(StringComparer.Ordinal);
-        long encodedImageLength = 0;
         StringBuilder answers = new();
         bool limitReached = false;
         bool attemptedImage = false;
@@ -241,7 +254,7 @@ internal sealed class LocalCodexProtocol(
         {
             JsonElement message = pending.TryDequeue(out JsonElement notification)
                 ? notification
-                : await ReadAsync(ct, requestHandler).ConfigureAwait(false);
+                : await ReadAsync(ct, HandleRequestAsync).ConfigureAwait(false);
 
             if (!message.TryGetProperty("method", out JsonElement method)
                 || !message.TryGetProperty("params", out JsonElement parameters)
@@ -269,21 +282,16 @@ internal sealed class LocalCodexProtocol(
                     if (itemType == "imageGeneration")
                     {
                         attemptedImage = true;
-                        if (item.GetProperty("status").GetString() == "completed"
-                            && (GetOptionalString(item, "id") is not { } imageId || imageIds.Add(imageId)))
+                        if (item.GetProperty("status").GetString() == "completed")
                         {
-                            encodedImageLength += GetOptionalString(item, "result")?.Length ?? 0;
-
-                            if (images.Count >= ProviderResponseImageBuffer.MaximumImageCount
-                                || encodedImageLength > LocalCodexImageLimits.MaximumResponseBase64Length)
-                            {
-                                throw LocalCodexImageReader.CreateInvalidImageException();
-                            }
-
-                            images.Add(item);
+                            imageOutput.RecordGeneratedImage(item);
                         }
 
                         limitReached |= IsUsageLimit(item, "failure", "type");
+                    }
+                    else if (itemType == "imageView")
+                    {
+                        imageOutput.RecordViewedImage(item);
                     }
                     else if (itemType == "agentMessage" && GetOptionalString(item, "text") is { } answer)
                     {
@@ -303,10 +311,11 @@ internal sealed class LocalCodexProtocol(
                     string responseText = answers.ToString();
 
                     if (completed.GetProperty("status").GetString() == "completed"
-                        && (images.Count > 0 || (!attemptedImage && hasTextAnswer)))
+                        && (imageOutput.Images.Count > 0 || (!attemptedImage && hasTextAnswer)))
                     {
-                        return new LocalCodexTurnResult(threadId, modelId, Array.AsReadOnly(images.ToArray()), responseText)
+                        return new LocalCodexTurnResult(threadId, modelId, Array.AsReadOnly(imageOutput.Images.ToArray()), responseText)
                         {
+                            ImageFilePaths = imageOutput.ImageFilePaths.ToArray(),
                             ToolEvents = recorder.CreateSnapshot(),
                             Skill = recorder.Skill
                         };

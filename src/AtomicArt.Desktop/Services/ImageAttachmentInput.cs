@@ -108,6 +108,11 @@ public sealed class ImageAttachmentInput : IDisposable
 
         AttachedImageDto? image = await ReadAsync(ct).ConfigureAwait(false);
 
+        if (image is not null && GeneratedImageTiff.IsTiffFile(image.FileName))
+        {
+            image = await Task.Run(() => ReadAtlas(image, ct), ct).ConfigureAwait(false);
+        }
+
         return image is null
             ? null
             : await preparationService.PrepareAsync(image, selectedModel, ct)
@@ -118,6 +123,13 @@ public sealed class ImageAttachmentInput : IDisposable
     {
         IDisposable? ownedResource = Interlocked.Exchange(ref _ownedResource, null);
         ownedResource?.Dispose();
+    }
+
+    private static AttachedImageDto ReadAtlas(AttachedImageDto container, CancellationToken ct)
+    {
+        using MemoryStream source = new(container.Content, writable: false);
+        return new AttachedImageDto(Path.ChangeExtension(container.FileName, GenerationImageFileFormats.PngExtension),
+            GenerationImageContentTypes.Png, GeneratedImageTiff.ReadAtlasPng(source, ct));
     }
 
     private void EnsureReadStarts()

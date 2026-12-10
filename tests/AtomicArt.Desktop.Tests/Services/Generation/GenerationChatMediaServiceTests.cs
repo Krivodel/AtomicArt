@@ -1,9 +1,12 @@
 using FluentAssertions;
 using Moq;
+using SkiaSharp;
 using Xunit;
 
 using AtomicArt.Contracts.Generation;
 using AtomicArt.Desktop.Services.Generation;
+using AtomicArt.Desktop.Services;
+using AtomicArt.Desktop.Services.Generation.LocalCodex;
 using AtomicArt.Desktop.Services.Paths;
 using AtomicArt.Desktop.Tests.Services.Gallery.Thumbnails;
 using AtomicArt.Tests.Common;
@@ -12,6 +15,26 @@ namespace AtomicArt.Desktop.Tests.Services.Generation;
 
 public sealed class GenerationChatMediaServiceTests
 {
+    [Theory]
+    [InlineData(2, 1024, 1)]
+    [InlineData(1, 1024, 1)]
+    [InlineData(0, 1024, 0)]
+    [InlineData(2, 1, 0)]
+    public async Task PrepareAsync_WithTiff_AttachesAtlasAsOneReferenceWithinLimits(int slots, long bytes, int expectedCount)
+    {
+        byte[] content = await TiffTestImages.CreateAsync(
+            EncodedImageTestData.Create(2, 1, SKColors.Red), EncodedImageTestData.Create(1, 2, SKColors.Blue));
+        ImageAttachmentInput input = ImageAttachmentInput.FromImage(new AttachedImageDto("result.tiff", "application/octet-stream", content));
+        GenerationChatMediaService service = GenerationChatMediaServiceTestFactory.Create(Mock.Of<IGenerationReferenceStore>(),
+            new AtomicArtDataPathProvider(Path.GetTempPath()), preparation: new PassThroughAttachedImagePreparationService());
+
+        IReadOnlyList<AttachedImageDto> images = await service.PrepareAsync(LocalCodexImageModel.Option,
+            new[] { input }, slots, bytes, CancellationToken.None);
+
+        images.Should().HaveCount(expectedCount);
+        images.Should().OnlyContain(image => image.ContentType == GenerationImageContentTypes.Png);
+    }
+
     [Theory]
     [InlineData("Art", false, true)]
     [InlineData("Art", true, false)]

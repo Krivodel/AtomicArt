@@ -32,6 +32,44 @@ public sealed class PicaViewerSessionTests : DesktopControlTestBase
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
     private static readonly Guid ItemId = Guid.Parse("11111111-1111-1111-1111-111111111111");
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PrepareAsync_WithTiff_KeepsGalleryOrderAndPassesOriginalFileToPica(bool selectTiff)
+    {
+        const string ModelId = "model";
+        const string TiffPath = "images/source.tiff";
+        const string NextPath = "images/next.png";
+        const string TrustedTiffPath = "trusted/source.tiff";
+        const string TrustedNextPath = "trusted/next.png";
+        Guid nextId = Guid.Parse("22222222-2222-2222-2222-222222222222");
+        Guid selectedId = selectTiff ? ItemId : nextId;
+        PicaViewerSessionTestDependencies dependencies = new();
+        dependencies.TrustedImageFileService.Setup(service => service.GetTrustedImagePath(TiffPath, ModelId))
+            .Returns(TrustedTiffPath);
+        dependencies.TrustedImageFileService.Setup(service => service.GetTrustedImagePath(NextPath, ModelId))
+            .Returns(TrustedNextPath);
+        dependencies.TrustedImageFileService.Setup(service => service.GetTrustedImagePathOrDefault("images/atlas.png", ModelId))
+            .Returns("trusted/atlas.png");
+        GalleryImageViewerItem[] items =
+        [
+            new GalleryImageViewerItem(ItemId, new GalleryFileImageViewerSource(ModelId, TiffPath, "images/atlas.png")),
+            new GalleryImageViewerItem(nextId, new GalleryFileImageViewerSource(ModelId, NextPath))
+        ];
+        GalleryImageViewerRequest request = new(new GalleryStaticImageViewerItemsSource(items), selectedId, null);
+        await using PicaViewerSession session = dependencies.CreateSession();
+
+        await session.PrepareAsync(request, CancellationToken.None);
+
+        PicaViewerRequest prepared = GetPreparedRequest(session);
+        prepared.Items.Select(item => item.Id).Should().Equal(ItemId, nextId);
+        prepared.Items.Select(item => item.FilePath).Should().Equal(TrustedTiffPath, TrustedNextPath);
+        prepared.SelectedItemId.Should().Be(selectedId);
+        prepared.Items[0].FileName.Should().Be("source.tiff");
+        prepared.Items[0].PreviewFilePath.Should().Be("trusted/atlas.png");
+        session.BitmapSources.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task PrepareAsync_WithFileThumbnail_PassesThumbnailToPica()
     {

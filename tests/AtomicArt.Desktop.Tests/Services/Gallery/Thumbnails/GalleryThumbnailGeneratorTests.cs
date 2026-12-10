@@ -4,6 +4,7 @@ using Xunit;
 
 using AtomicArt.Contracts.Generation;
 using AtomicArt.Desktop.Services.Gallery.Thumbnails;
+using AtomicArt.Desktop.Tests.Services.Generation;
 
 using static AtomicArt.Desktop.Tests.Common.DesktopTestDirectories;
 
@@ -14,6 +15,42 @@ public sealed class GalleryThumbnailGeneratorTests
     private const int LargeScale = 4;
     private const int MediumScale = 2;
     private const int SmallScale = 2;
+
+    [Fact]
+    public async Task CreateThumbnailAsync_WithTransparentPng_KeepsAlphaInPngThumbnail()
+    {
+        string root = CreateCleanDirectory(nameof(CreateThumbnailAsync_WithTransparentPng_KeepsAlphaInPngThumbnail));
+        string path = Path.Combine(root, "transparent.png");
+        await File.WriteAllBytesAsync(path, EncodedImageTestData.Create(64, 64, new SKColor(20, 40, 60, 77)));
+        GalleryThumbnailGenerator generator = CreateGenerator();
+
+        GalleryThumbnailResult result = await generator.CreateThumbnailAsync(path, CancellationToken.None);
+
+        result.Extension.Should().Be(GenerationImageFileFormats.PngExtension);
+        using SKBitmap thumbnail = SKBitmap.Decode(result.Content);
+        thumbnail.GetPixel(0, 0).Alpha.Should().Be(77);
+    }
+
+    [Fact]
+    public async Task CreateThumbnailAsync_WithTiffPages_CreatesPngAtlasWithTransparentPadding()
+    {
+        string root = CreateCleanDirectory(nameof(CreateThumbnailAsync_WithTiffPages_CreatesPngAtlasWithTransparentPadding));
+        string path = Path.Combine(root, "collection.tiff");
+        await File.WriteAllBytesAsync(path, await TiffTestImages.CreateAsync(
+            EncodedImageTestData.Create(512, 512, SKColors.Red),
+            EncodedImageTestData.Create(128, 128, SKColors.Blue)));
+        GalleryThumbnailGenerator generator = CreateGenerator();
+
+        GalleryThumbnailResult result = await generator.CreateThumbnailAsync(path, CancellationToken.None);
+
+        result.Extension.Should().Be(GenerationImageFileFormats.PngExtension);
+        using SKBitmap preview = SKBitmap.Decode(result.Content);
+        preview.Width.Should().Be(512);
+        preview.Height.Should().Be(256);
+        preview.GetPixel(10, 10).Should().Be(SKColors.Red);
+        preview.GetPixel(270, 10).Should().Be(SKColors.Blue);
+        preview.GetPixel(400, 200).Alpha.Should().Be(0);
+    }
 
     [Fact]
     public async Task CreateThumbnailAsync_WithWideImage_SetsShortSideTo256()
@@ -157,9 +194,10 @@ public sealed class GalleryThumbnailGeneratorTests
 
         GalleryThumbnailGenerator generator = CreateGenerator();
 
-        return await generator.CreateThumbnailAsync(
+        GalleryThumbnailResult result = await generator.CreateThumbnailAsync(
             imagePath,
             CancellationToken.None)
             .ConfigureAwait(false);
+        return result.Content;
     }
 }

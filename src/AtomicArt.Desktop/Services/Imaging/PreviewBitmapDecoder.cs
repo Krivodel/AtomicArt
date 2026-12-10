@@ -3,6 +3,8 @@ using Avalonia.Media.Imaging;
 
 using SkiaSharp;
 
+using AtomicArt.Desktop.Services.Generation;
+
 namespace AtomicArt.Desktop.Services.Imaging;
 
 internal static class PreviewBitmapDecoder
@@ -23,7 +25,14 @@ internal static class PreviewBitmapDecoder
         }
 
         ct.ThrowIfCancellationRequested();
-        stream.Position = 0;
+        if (GeneratedImageTiff.IsTiff(stream))
+        {
+            using SKData png = GeneratedImageTiff.CreateAtlasPng(stream,
+                maximumShortSidePixels, ct, maximumLongSidePixels);
+            using Stream encoded = png.AsStream();
+            return new Bitmap(encoded);
+        }
+
         PixelSize pixelSize = ReadPixelSize(stream, ct);
         PixelSize decodeSize = ImagePreviewSizeCalculator.Calculate(
             pixelSize.Width,
@@ -46,6 +55,12 @@ internal static class PreviewBitmapDecoder
 
     internal static PixelSize ReadPixelSize(Stream stream, CancellationToken ct)
     {
+        if (GeneratedImageTiff.IsTiff(stream))
+        {
+            SKSizeI size = GeneratedImageTiff.ReadAtlasSize(stream, ct);
+            return new PixelSize(size.Width, size.Height);
+        }
+
         ct.ThrowIfCancellationRequested();
         using SKManagedStream managedStream = new(stream);
         using SKCodec codec = SKCodec.Create(managedStream)

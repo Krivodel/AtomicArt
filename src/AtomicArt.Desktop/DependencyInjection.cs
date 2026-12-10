@@ -387,6 +387,7 @@ public static class DependencyInjection
             typeof(IGenerationImageContentValidator));
         services.AddSingleton<GenerationImageFileNamePolicy>();
         services.AddSingleton<GalleryThumbnailImageFormat>();
+        services.AddSingleton<TiffAtlasPreviewCache>();
         services.AddSingleton<IGenerationResultStorage, GenerationResultStorage>();
         services.AddSingleton<IGenerationStreamingResultStore, GenerationStreamingResultStore>();
         services.AddSingleton<IProviderResponseImageDecoder, JsonBase64ProviderResponseImageDecoder>();
@@ -461,7 +462,8 @@ public static class DependencyInjection
         services.AddSingleton<IDlss5RenderScheduler, Dlss5RenderScheduler>();
         services.AddSingleton<IDlss5SourceOpener>(provider =>
             new Dlss5SourceOpener(
-                () => provider.GetRequiredService<Dlss5SessionViewModel>()));
+                () => provider.GetRequiredService<Dlss5SessionViewModel>(),
+                provider.GetRequiredService<TiffAtlasPreviewCache>()));
 
         return services;
     }

@@ -26,6 +26,31 @@ public sealed class GalleryThumbnailStorageTests
     private static readonly Guid ItemId = Guid.Parse("11111111-1111-1111-1111-111111111111");
 
     [Fact]
+    public async Task SaveAsync_WithTiff_PersistsPngAtlasAndResolvesItAfterReopeningStorage()
+    {
+        string root = CreateCleanDirectory(nameof(SaveAsync_WithTiff_PersistsPngAtlasAndResolvesItAfterReopeningStorage));
+        AtomicArtDataPathProvider paths = new(root);
+        paths.EnsureDirectoryExists(paths.ArtDirectory);
+        string source = Path.Combine(paths.ArtDirectory, "collection.tiff");
+        byte[] content = await TiffTestImages.CreateAsync(
+            EncodedImageTestData.Create(2, 2, SKColors.Red), EncodedImageTestData.Create(1, 1, SKColors.Blue));
+        await File.WriteAllBytesAsync(source, content);
+        GalleryThumbnailStorage storage = CreateStorage(paths, CreateGenerator());
+
+        await storage.SaveAsync(BatchId, ItemId, ModelId, source, CancellationToken.None);
+        GalleryThumbnailStorage reopened = CreateStorage(paths, CreateGenerator());
+        string path = reopened.GetThumbnailPathOrDefault(BatchId, ItemId, ModelId)
+            ?? throw new InvalidOperationException("The TIFF preview must be persisted.");
+
+        Path.GetExtension(path).Should().Be(GenerationImageFileFormats.PngExtension);
+        using SKBitmap preview = SKBitmap.Decode(path);
+        preview.Width.Should().Be(4);
+        preview.Height.Should().Be(2);
+        preview.GetPixel(3, 1).Alpha.Should().Be(0);
+        (await File.ReadAllBytesAsync(source)).Should().Equal(content);
+    }
+
+    [Fact]
     public async Task SaveAsync_WithGeneratedImage_WritesThumbnailToThumbnailsDirectory()
     {
         StorageTestContext context = await CreateContextAsync(
@@ -72,8 +97,8 @@ public sealed class GalleryThumbnailStorageTests
                     .SetupSequence(generator => generator.CreateThumbnailAsync(
                         sourceImagePath,
                         It.IsAny<CancellationToken>()))
-                    .ReturnsAsync(redThumbnail)
-                    .ReturnsAsync(blueThumbnail);
+                    .ReturnsAsync(new GalleryThumbnailResult(redThumbnail, GenerationImageFileFormats.JpegExtension))
+                    .ReturnsAsync(new GalleryThumbnailResult(blueThumbnail, GenerationImageFileFormats.JpegExtension));
 
                 return generatorMock.Object;
             });

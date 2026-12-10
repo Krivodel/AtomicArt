@@ -59,6 +59,7 @@ public sealed class GalleryPreviewBitmapLoaderTests : AnimatedGalleryControlTest
         return new GalleryPreviewBitmapLoader(
             NullLogger<GalleryPreviewBitmapLoader>.Instance,
             TestApiConfiguration.CreateGalleryThumbnailSpecification(),
-            TestApiConfiguration.CreateGalleryOptionsWrapper());
+            TestApiConfiguration.CreateGalleryOptionsWrapper(),
+            TiffAtlasPreviewCacheTestFactory.Create());
     }
 }

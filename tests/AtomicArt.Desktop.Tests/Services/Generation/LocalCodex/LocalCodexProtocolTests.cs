@@ -30,6 +30,97 @@ public sealed class LocalCodexProtocolTests
 
         """;
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GenerateAsync_WithAttachedImageFiles_PreservesFilesAndSystemPrompt(bool beforeAcknowledgement)
+    {
+        string firstPath = Path.Combine(Path.GetTempPath(), "first.png");
+        string secondPath = Path.Combine(Path.GetTempPath(), "second.png");
+        string toolCall = JsonSerializer.Serialize(new
+        {
+            id = "attach-images", method = "item/tool/call",
+            @params = new
+            {
+                threadId = "thread-1", turnId = "turn-1", tool = "atomic_attach_images",
+                arguments = new { paths = new[] { secondPath, firstPath } }
+            }
+        }) + Environment.NewLine;
+        string start = beforeAcknowledgement
+            ? TurnStart.Replace("{\"id\":2", toolCall + "{\"id\":2", StringComparison.Ordinal)
+            : TurnStart + toolCall;
+        using StringReader reader = new(start + """
+            {"method":"item/completed","params":{"threadId":"thread-1","turnId":"turn-1","item":{"type":"agentMessage","phase":"final_answer","text":""}}}
+            {"method":"turn/completed","params":{"threadId":"thread-1","turn":{"id":"turn-1","status":"completed"}}}
+            """);
+        using StringWriter writer = new();
+        LocalCodexProtocol protocol = LocalCodexTestFactory.CreateProtocol(reader, writer);
+        object[] inputs = [new { type = "localImage", path = firstPath }, new { type = "localImage", path = secondPath }];
+
+        LocalCodexTurnResult reply = await protocol.GenerateAsync(Path.GetTempPath(), inputs, null, CancellationToken.None);
+
+        reply.Images.Select(image => image.GetProperty("imageFileIndex").GetInt32()).Should().Equal(1, 0);
+        reply.ImageFilePaths.Should().Equal(firstPath, secondPath);
+        JsonElement[] sent = writer.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries)
+            .Select(line => JsonSerializer.Deserialize<JsonElement>(line)).ToArray();
+        sent.Single(message => message.GetProperty("id").ValueKind == JsonValueKind.String)
+            .GetProperty("result").GetProperty("success").GetBoolean().Should().BeTrue();
+        sent[0].GetProperty("params").GetProperty("developerInstructions").GetString().Should().Be(DefaultInstructions);
+    }
+
+    [Fact]
+    public async Task GenerateAsync_WithExplicitlyAttachedViewedFile_ReturnsItsOriginalImageBytes()
+    {
+        using TemporaryDirectory directory = new(typeof(LocalCodexProtocolTests), nameof(GenerateAsync_WithExplicitlyAttachedViewedFile_ReturnsItsOriginalImageBytes));
+        string path = Path.Combine(directory.DirectoryPath, "opened.png");
+        byte[] source = EncodedImageTestData.Create(2, 1, SKColors.Red);
+        await File.WriteAllBytesAsync(path, source);
+        string viewed = JsonSerializer.Serialize(new
+        {
+            method = "item/completed",
+            @params = new { threadId = "thread-1", turnId = "turn-1", item = new { type = "imageView", path } }
+        });
+        string attach = JsonSerializer.Serialize(new
+        {
+            id = "attach-file", method = "item/tool/call",
+            @params = new
+            {
+                threadId = "thread-1", turnId = "turn-1", tool = "atomic_attach_images",
+                arguments = new { paths = new[] { path } }
+            }
+        });
+        using StringReader reader = new(TurnStart + viewed + "\n" + attach + "\n" + """
+            {"method":"turn/completed","params":{"threadId":"thread-1","turn":{"id":"turn-1","status":"completed"}}}
+            """);
+        using StringWriter writer = new();
+        LocalCodexProtocol protocol = LocalCodexTestFactory.CreateProtocol(reader, writer);
+
+        LocalCodexTurnResult reply = await protocol.GenerateAsync(directory.DirectoryPath, Array.Empty<object>(), null, CancellationToken.None);
+        byte[]? content = await LocalCodexTestFactory.CreateImageReader().ReadAsync(directory.DirectoryPath, reply, CancellationToken.None);
+
+        reply.Images.Should().ContainSingle();
+        content.Should().Equal(source);
+        reply.GetImageCall("hash").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GenerateAsync_WithReferenceInspection_DoesNotReturnTheViewedImage()
+    {
+        using StringReader reader = new(TurnStart + """
+            {"method":"item/completed","params":{"threadId":"thread-1","turnId":"turn-1","item":{"type":"imageView","id":"view-1","path":"reference.png"}}}
+            {"method":"item/completed","params":{"threadId":"thread-1","turnId":"turn-1","item":{"type":"agentMessage","phase":"final_answer","text":"A tank."}}}
+            {"method":"turn/completed","params":{"threadId":"thread-1","turn":{"id":"turn-1","status":"completed"}}}
+            """);
+        using StringWriter writer = new();
+        LocalCodexProtocol protocol = LocalCodexTestFactory.CreateProtocol(reader, writer);
+        object[] inputs = [new { type = "localImage", path = Path.Combine(Path.GetTempPath(), "reference.png") }];
+
+        LocalCodexTurnResult reply = await protocol.GenerateAsync(Path.GetTempPath(), inputs, null, CancellationToken.None);
+
+        reply.Images.Should().BeEmpty();
+        reply.Text.Should().Be("A tank.");
+    }
+
     [Fact]
     public async Task InitializeAsync_WithChatGptAccount_EnablesDynamicToolCapability()
     {
@@ -156,7 +247,8 @@ public sealed class LocalCodexProtocolTests
 
         JsonElement[] messages = writer.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries)
             .Select(line => JsonSerializer.Deserialize<JsonElement>(line)).ToArray();
-        messages[0].GetProperty("params").GetProperty("dynamicTools").ValueKind.Should().Be(JsonValueKind.Null);
+        messages[0].GetProperty("params").GetProperty("dynamicTools").EnumerateArray()
+            .Select(tool => tool.GetProperty("name").GetString()).Should().Equal(LocalCodexImageOutput.ToolName);
         messages[0].GetProperty("params").GetProperty("developerInstructions").GetString()
             .Should().NotContain(LocalCodexSkillReferenceTool.Name);
         messages.Single(message => message.GetProperty("id").ValueKind == JsonValueKind.String)
@@ -274,7 +366,8 @@ public sealed class LocalCodexProtocolTests
         turnInput[0].GetProperty("text").GetString().Should().Be("Continue");
         result.Skill.Should().BeNull();
         JsonElement tools = requests[0].GetProperty("params").GetProperty("dynamicTools");
-        tools.ValueKind.Should().Be(skillEnabled ? JsonValueKind.Array : JsonValueKind.Null);
+        tools.ValueKind.Should().Be(JsonValueKind.Array);
+        tools.GetArrayLength().Should().Be(skillEnabled ? 2 : 1);
     }
 
     [Fact]
@@ -492,7 +585,7 @@ public sealed class LocalCodexProtocolTests
     }
 
     [Fact]
-    public async Task GenerateAsync_WithMultipleImagesAndRepeatedNotification_CreatesOneOrderedAtlas()
+    public async Task GenerateAsync_WithMultipleImagesAndRepeatedNotification_CreatesOneOrderedTiff()
     {
         byte[] firstImage = EncodedImageTestData.Create(1, 1, SKColors.Red);
         byte[] secondImage = EncodedImageTestData.Create(1, 1, SKColors.Blue);
@@ -506,15 +599,16 @@ public sealed class LocalCodexProtocolTests
         LocalCodexProtocol protocol = LocalCodexTestFactory.CreateProtocol(reader, writer);
 
         LocalCodexTurnResult turn = await protocol.GenerateAsync(Path.GetTempPath(), Array.Empty<object>(), null, CancellationToken.None);
-        byte[] atlasBytes = await LocalCodexTestFactory.CreateImageReader().ReadAsync(Path.GetTempPath(), turn, CancellationToken.None)
-            ?? throw new InvalidOperationException("The Codex images must produce an atlas.");
+        byte[] content = await LocalCodexTestFactory.CreateImageReader().ReadAsync(Path.GetTempPath(), turn, CancellationToken.None)
+            ?? throw new InvalidOperationException("The Codex images must produce a TIFF.");
 
         turn.Images.Select(image => image.GetProperty("revisedPrompt").GetString()).Should().Equal("Red cube", "Blue sphere");
-        using SKBitmap atlas = SKBitmap.Decode(atlasBytes);
-        atlas.Width.Should().Be(2);
-        atlas.Height.Should().Be(1);
-        atlas.GetPixel(0, 0).Should().Be(SKColors.Red);
-        atlas.GetPixel(1, 0).Should().Be(SKColors.Blue);
+        using SKBitmap firstPage = TiffTestImages.DecodePage(content, 1);
+        using SKBitmap secondPage = TiffTestImages.DecodePage(content, 2);
+        firstPage.Width.Should().Be(1);
+        firstPage.Height.Should().Be(1);
+        firstPage.GetPixel(0, 0).Should().Be(SKColors.Red);
+        secondPage.GetPixel(0, 0).Should().Be(SKColors.Blue);
         turn.GetImageCall("atlas").Should().BeNull();
     }
 

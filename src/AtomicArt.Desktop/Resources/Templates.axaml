@@ -220,6 +220,11 @@
                 Value="True" />
     </Style>
 
+    <Style Selector="Border.generation-card-preview.has-transparency">
+        <Setter Property="Background"
+                Value="{StaticResource GalleryCheckerboardBrush}" />
+    </Style>
+
     <Style Selector="Border.generation-card-empty">
         <Setter Property="Background"
                 Value="{DynamicResource GlassCardBrush}" />

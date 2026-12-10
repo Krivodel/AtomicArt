@@ -25,7 +25,8 @@
                     Background="{DynamicResource SukiPopupBackground}"
                     CornerRadius="{StaticResource GenerationCardCornerRadius}"
                     Opacity="0" />
-            <Border Classes="generation-card-preview"
+            <Border x:Name="PreviewSurface"
+                    Classes="generation-card-preview"
                     CornerRadius="{StaticResource GenerationCardCornerRadius}">
                 <Image x:Name="PreviewImage"
                        Classes="generation-card-image"

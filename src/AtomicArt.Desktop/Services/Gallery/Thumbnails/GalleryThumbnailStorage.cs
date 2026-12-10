@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 
+using AtomicArt.Contracts.Generation;
 using AtomicArt.Desktop.Services.Generation;
 using AtomicArt.Desktop.Services.Paths;
 
@@ -60,14 +61,18 @@ public sealed class GalleryThumbnailStorage : IGalleryThumbnailStorage
         try
         {
             string thumbnailsDirectory = Path.GetFullPath(_pathProvider.ThumbnailsDirectory);
-            string thumbnailPath = BuildThumbnailPath(
-                thumbnailsDirectory,
-                batchId,
-                itemId);
+            foreach (string extension in new[] { GenerationImageFileFormats.PngExtension, _thumbnailImageFormat.Extension })
+            {
+                string thumbnailPath = BuildThumbnailPath(thumbnailsDirectory, batchId, itemId, extension);
+                string? trusted = _trustedImageFileService.GetTrustedImagePathOrDefault(thumbnailPath, modelId);
 
-            return _trustedImageFileService.GetTrustedImagePathOrDefault(
-                thumbnailPath,
-                modelId);
+                if (trusted is not null)
+                {
+                    return trusted;
+                }
+            }
+
+            return null;
         }
         catch (ArgumentException ex)
         {
@@ -123,24 +128,25 @@ public sealed class GalleryThumbnailStorage : IGalleryThumbnailStorage
             using DataRootAccessLease accessLease =
                 await _accessCoordinator.AcquireAccessAsync(ct).ConfigureAwait(false);
             string thumbnailsDirectory = Path.GetFullPath(_pathProvider.ThumbnailsDirectory);
-            byte[] thumbnailBytes = await _thumbnailGenerator
+            GalleryThumbnailResult thumbnail = await _thumbnailGenerator
                 .CreateThumbnailAsync(trustedFullImagePath, ct)
                 .ConfigureAwait(false);
             string thumbnailPath = GetTrustedThumbnailWritePath(
                 thumbnailsDirectory,
                 batchId,
-                itemId);
+                itemId,
+                thumbnail.Extension);
 
             await WriteThumbnailAsync(
                 thumbnailsDirectory,
                 thumbnailPath,
-                thumbnailBytes,
+                thumbnail.Content,
                 ct).ConfigureAwait(false);
             _logger.LogInformation(
                 "Saved gallery thumbnail for batch {BatchId} item {ItemId} with {ByteCount} bytes",
                 batchId,
                 itemId,
-                thumbnailBytes.Length);
+                thumbnail.Content.Length);
 
             if (GetThumbnailPathOrDefault(batchId, itemId, modelId) is null)
             {
@@ -185,12 +191,13 @@ public sealed class GalleryThumbnailStorage : IGalleryThumbnailStorage
     private string BuildThumbnailPath(
         string thumbnailsDirectory,
         Guid batchId,
-        Guid itemId)
+        Guid itemId,
+        string extension)
     {
         string fileName = _fileNamePolicy.BuildFileName(
             batchId,
             itemId,
-            _thumbnailImageFormat.Extension);
+            extension);
         string thumbnailPath = Path.GetFullPath(Path.Combine(thumbnailsDirectory, fileName));
 
         TrustedPathGuard.EnsureInsideDirectory(
@@ -204,12 +211,14 @@ public sealed class GalleryThumbnailStorage : IGalleryThumbnailStorage
     private string GetTrustedThumbnailWritePath(
         string thumbnailsDirectory,
         Guid batchId,
-        Guid itemId)
+        Guid itemId,
+        string extension)
     {
         string thumbnailPath = BuildThumbnailPath(
             thumbnailsDirectory,
             batchId,
-            itemId);
+            itemId,
+            extension);
 
         TrustedPathGuard.EnsureTrustedDirectoryExists(
             _pathProvider,

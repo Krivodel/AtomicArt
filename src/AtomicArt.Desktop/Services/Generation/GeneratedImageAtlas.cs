@@ -9,12 +9,12 @@ internal static class GeneratedImageAtlas
     public static async Task WriteAsync(
         IReadOnlyList<Stream> images,
         Stream destination,
-        long maximumBytes,
+        long maximumPixelBytes,
         CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(images);
         ArgumentNullException.ThrowIfNull(destination);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumBytes);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumPixelBytes);
 
         int cellWidth = 0;
         int cellHeight = 0;
@@ -30,7 +30,7 @@ internal static class GeneratedImageAtlas
             cellHeight = Math.Max(cellHeight, codec.Info.Height);
         }
 
-        (int columns, SKImageInfo info) = CalculateLayout(images.Count, cellWidth, cellHeight, maximumBytes);
+        (int columns, SKImageInfo info) = CalculateLayout(images.Count, cellWidth, cellHeight, maximumPixelBytes);
         using SKBitmap atlas = new();
 
         if (!atlas.TryAllocPixels(info))
@@ -65,17 +65,12 @@ internal static class GeneratedImageAtlas
         using SKData encoded = output.Encode(SKEncodedImageFormat.Png, 100)
             ?? throw new InvalidDataException("Provider atlas could not be encoded as PNG.");
 
-        if (encoded.Size > maximumBytes)
-        {
-            throw new InvalidDataException("Provider atlas exceeds the configured size limit.");
-        }
-
         using Stream encodedStream = encoded.AsStream();
         await encodedStream.CopyToAsync(destination, ct).ConfigureAwait(false);
     }
 
-    private static (int Columns, SKImageInfo Info) CalculateLayout(
-        int count, int cellWidth, int cellHeight, long maximumBytes)
+    internal static (int Columns, SKImageInfo Info) CalculateLayout(
+        int count, int cellWidth, int cellHeight, long maximumPixelBytes)
     {
         int columns = 0;
         long bestEdge = long.MaxValue;
@@ -88,7 +83,7 @@ internal static class GeneratedImageAtlas
             long height = (long)cellHeight * ((count + candidate - 1) / candidate);
 
             if (width <= 0 || height <= 0 || width > int.MaxValue || height > int.MaxValue
-                || width > maximumBytes / BytesPerPixel / height)
+                || width > maximumPixelBytes / BytesPerPixel / height)
             {
                 continue;
             }
@@ -107,7 +102,7 @@ internal static class GeneratedImageAtlas
 
         if (columns == 0)
         {
-            throw new InvalidDataException("Provider atlas dimensions exceed the configured size limit.");
+            throw new InvalidDataException("Provider atlas dimensions exceed the decoded pixel memory budget.");
         }
 
         return (columns, info);

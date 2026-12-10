@@ -7,6 +7,8 @@ using Avalonia.Platform.Storage;
 using Pica.Viewer.Services;
 
 using AtomicArt.Desktop.Services.Windows;
+using AtomicArt.Desktop.Services.Generation;
+using AtomicArt.Desktop.Services.Gallery.Thumbnails;
 
 namespace AtomicArt.Desktop.Services;
 
@@ -21,6 +23,7 @@ public sealed class ClipboardImageService :
     private readonly IPlatformClipboardImageReader _platformImageReader;
     private readonly ILogger<ClipboardImageService> _logger;
     private readonly IClipboardImageCopier _imageCopier;
+    private readonly TiffAtlasPreviewCache _collections;
     private IClipboard? _clipboard;
     private IStorageProvider? _storageProvider;
 
@@ -28,13 +31,15 @@ public sealed class ClipboardImageService :
         AttachedImageFileReader fileReader,
         IPlatformClipboardImageReader platformImageReader,
         ILogger<ClipboardImageService> logger,
-        IClipboardImageCopier imageCopier)
+        IClipboardImageCopier imageCopier,
+        TiffAtlasPreviewCache collections)
     {
         _fileReader = fileReader ?? throw new ArgumentNullException(nameof(fileReader));
         _platformImageReader = platformImageReader
             ?? throw new ArgumentNullException(nameof(platformImageReader));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _imageCopier = imageCopier ?? throw new ArgumentNullException(nameof(imageCopier));
+        _collections = collections ?? throw new ArgumentNullException(nameof(collections));
     }
 
     public void Attach(IClipboard clipboard, IStorageProvider storageProvider)
@@ -67,6 +72,11 @@ public sealed class ClipboardImageService :
             ?? throw new InvalidOperationException("Clipboard is not attached.");
         IStorageProvider storageProvider = _storageProvider
             ?? throw new InvalidOperationException("Storage provider is not attached.");
+        if (GeneratedImageTiff.IsTiffFile(imagePath))
+        {
+            imagePath = await _collections.GetFullAtlasAsync(imagePath, ct).ConfigureAwait(false);
+        }
+
         await _imageCopier
             .CopyFileAsync(imagePath, clipboard, storageProvider, ct)
             .ConfigureAwait(false);

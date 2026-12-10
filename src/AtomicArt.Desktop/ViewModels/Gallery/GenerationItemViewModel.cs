@@ -32,7 +32,8 @@ public sealed partial class GenerationItemViewModel :
     public GenerationChatResult? ChatResult { get; private set; }
     public bool SupportsChat => LocalCodexImageModel.Matches(ModelId);
     public string DisplayImagePath => ImagePath ?? string.Empty;
-    public string DisplayThumbnailPath => ThumbnailPath ?? string.Empty;
+    public string DisplayThumbnailPath => ThumbnailPath
+        ?? (ImagePath is { } path && GeneratedImageTiff.IsTiffFile(path) ? path : string.Empty);
     public bool HasDisplayImagePath => !string.IsNullOrWhiteSpace(DisplayImagePath);
     public string Status => StatusDescriptor.DisplayText;
     public bool IsGenerated => StatusDescriptor.VisualState == GenerationItemVisualState.Generated;
