@@ -5,7 +5,9 @@ namespace AtomicArt.Desktop.ViewModels.Generation;
 public sealed partial class GenerationChatImageSet : ObservableObject
 {
     public IReadOnlyList<GenerationChatImageViewModel> Images { get; }
-    public bool IsSingleImage => Images.Count == 1;
+    public int ColumnCount => Math.Clamp(Images.Count, 1, MaximumColumnCount);
+
+    private const int MaximumColumnCount = 3;
 
     [ObservableProperty]
     private bool _isCurrent = true;

@@ -197,6 +197,8 @@ public sealed class GenerationRunDispatcher : IGenerationRunDispatcher, IGenerat
                     .ConfigureAwait(false);
             }
 
+            chatResult = chatResult?.WithIdentity(correlationId, runRequest.ChatRun?.ConversationId);
+
             _logger.LogInformation(
                 "Generation run {CorrelationId} completed as batch {BatchId} with {ItemCount} items.",
                 correlationId,
@@ -217,7 +219,8 @@ public sealed class GenerationRunDispatcher : IGenerationRunDispatcher, IGenerat
             LogBackgroundFailure(ex, correlationId);
             string failureCode =
                 GenerationFailureCodeResolver.GetFailureCode(ex);
-            GenerationChatResult? failedResult = (ex as GenerationAttemptException)?.ChatResult;
+            GenerationChatResult? failedResult = (ex as GenerationAttemptException)?.ChatResult
+                ?.WithIdentity(correlationId, runRequest.ChatRun?.ConversationId);
             _lifecyclePublisher.PublishFailed(correlationId, failureCode, failedResult, runRequest.ChatRun);
             terminalEventPublished = true;
         }

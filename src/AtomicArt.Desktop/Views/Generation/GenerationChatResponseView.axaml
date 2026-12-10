@@ -1,0 +1,35 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:generation="using:AtomicArt.Desktop.ViewModels.Generation"
+             xmlns:i18n="https://codewf.com"
+             xmlns:resources="using:AtomicArt.Desktop.Resources"
+             xmlns:views="using:AtomicArt.Desktop.Views.Generation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="AtomicArt.Desktop.Views.Generation.GenerationChatResponseView"
+             x:DataType="generation:GenerationChatMessageViewModel">
+    <StackPanel>
+        <views:GenerationChatReveal ClipToBounds="True"
+                                    ContentVisible="{Binding ShowsPreviewText}"
+                                    Progress="1"
+                                    ResizeDuration="{StaticResource GenerationChatEditorFadeDuration}">
+            <TextBox Classes="generation-chat-editor"
+                     IsVisible="{Binding ShowsPreviewText}"
+                     AcceptsReturn="True"
+                     AutomationProperties.Name="{i18n:I18n {x:Static resources:GenerationChatLocalizationKeys.Message}}"
+                     FontSize="{Binding $parent[views:GenerationChatView].((generation:GenerationChatViewModel)DataContext).TextSize}"
+                     IsReadOnly="True"
+                     Text="{Binding DisplayText}"
+                     TextWrapping="Wrap" />
+        </views:GenerationChatReveal>
+        <views:GenerationChatReveal Progress="1"
+                                    ResizeDuration="{StaticResource GenerationChatEditorFadeDuration}">
+            <views:GenerationChatImagesView />
+        </views:GenerationChatReveal>
+        <Button Margin="{StaticResource GenerationChatChoiceMargin}"
+                HorizontalAlignment="Stretch"
+                Classes="metadata-repeat generation-chat-choose"
+                IsVisible="{Binding CanChooseVariant}"
+                Content="{i18n:I18n {x:Static resources:GenerationChatLocalizationKeys.ChooseVariant}}"
+                Command="{Binding $parent[views:GenerationChatView].((generation:GenerationChatViewModel)DataContext).ChooseVariantCommand}"
+                CommandParameter="{Binding}" />
+    </StackPanel>
+</UserControl>

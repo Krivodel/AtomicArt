@@ -11,17 +11,13 @@ public sealed partial class GenerationChatImageViewModel(Guid id, bool isPending
 
     private GenerationReference? _reference;
     [ObservableProperty]
-    private string? _textReply;
-    [ObservableProperty]
     private bool _isFailed;
     [ObservableProperty]
     private bool _isPending = isPending;
     [ObservableProperty]
-    private bool _canChoose;
-    [ObservableProperty]
     private double? _previewAspectRatio;
 
-    internal void Complete(GenerationReference? reference, string? textReply = null)
+    internal void Complete(GenerationReference? reference)
     {
         if (!object.Equals(_reference, reference))
         {
@@ -29,8 +25,7 @@ public sealed partial class GenerationChatImageViewModel(Guid id, bool isPending
         }
 
         SetProperty(ref _reference, reference, nameof(Reference));
-        TextReply = textReply;
-        IsFailed = reference is null && textReply is null;
+        IsFailed = reference is null;
         IsPending = false;
     }
 }

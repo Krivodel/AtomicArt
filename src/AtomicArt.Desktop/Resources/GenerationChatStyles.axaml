@@ -104,16 +104,10 @@
                 Value="Vertical" />
     </Style>
     <Style Selector="ItemsControl.generation-chat-images UniformGrid">
-        <Setter Property="Columns"
-                Value="2" />
         <Setter Property="RowSpacing"
                 Value="{StaticResource GenerationChatItemSpacing}" />
         <Setter Property="ColumnSpacing"
                 Value="{StaticResource GenerationChatItemSpacing}" />
-    </Style>
-    <Style Selector="ItemsControl.generation-chat-images.single UniformGrid">
-        <Setter Property="Columns"
-                Value="1" />
     </Style>
     <Style Selector="TextBox.generation-chat-editor">
         <Setter Property="Background"

@@ -65,10 +65,10 @@ public sealed partial class GenerationChatBranchMapViewModel : ObservableObject,
         _selectionVersion++;
         _requestedChat = null;
         _selectingCard = null;
-        _anchorId = anchorId;
-        _currentId = currentId;
         _anchorCard = cards.FirstOrDefault(card => card.Id == anchorId);
         _currentCard = cards.FirstOrDefault(card => card.Id == currentId);
+        _anchorId = _anchorCard is null ? anchorId : GenerationChatIdentity.GetConversationId(_anchorCard);
+        _currentId = _currentCard is null ? currentId : GenerationChatIdentity.GetConversationId(_currentCard);
         _histories.Clear();
         IsComposerOpen = false;
         SelectedNode = null;
@@ -82,8 +82,8 @@ public sealed partial class GenerationChatBranchMapViewModel : ObservableObject,
         ArgumentNullException.ThrowIfNull(cards);
         _historyLoad?.Cancel();
         _cards = cards;
-        _anchorId = _anchorCard?.Id ?? _anchorId;
-        _currentId = _currentCard?.Id ?? _currentId;
+        _anchorId = _anchorCard is null ? _anchorId : GenerationChatIdentity.GetConversationId(_anchorCard);
+        _currentId = _currentCard is null ? _currentId : GenerationChatIdentity.GetConversationId(_currentCard);
         RebuildNodes();
 
         if (Nodes.All(node => node.IsDeleted))
@@ -104,7 +104,7 @@ public sealed partial class GenerationChatBranchMapViewModel : ObservableObject,
         }
 
         _currentCard = card;
-        _currentId = card.Id;
+        _currentId = GenerationChatIdentity.GetConversationId(card);
         Refresh(_cards);
     }
 
@@ -117,7 +117,7 @@ public sealed partial class GenerationChatBranchMapViewModel : ObservableObject,
     {
         ArgumentNullException.ThrowIfNull(card);
 
-        if (IsOpen && Nodes.FirstOrDefault(node => object.ReferenceEquals(node.Card, card)) is { } node)
+        if (IsOpen && Nodes.FirstOrDefault(node => node.Id == GenerationChatIdentity.GetConversationId(card)) is { } node)
         {
             SelectedNode = node;
             IsComposerOpen = true;
@@ -160,15 +160,18 @@ public sealed partial class GenerationChatBranchMapViewModel : ObservableObject,
     private IReadOnlyList<GenerationChatBranchNodeViewModel> BuildNodes(
         IReadOnlyList<GenerationItemViewModel> cards, Guid anchorId, Guid? currentId)
     {
-        Dictionary<Guid, GenerationItemViewModel> byId = cards.Where(card => card.SupportsChat).ToDictionary(card => card.Id);
-        _routes = GenerationChatBranchRoutes.Build(byId.Values.ToArray(), _histories);
+        GenerationItemViewModel[] supported = cards.Where(card => card.SupportsChat).ToArray();
+        Dictionary<Guid, GenerationItemViewModel> byId = supported.GroupBy(GenerationChatIdentity.GetConversationId)
+            .ToDictionary(group => group.Key, group => group.OrderByDescending(card => card.CreatedAtUtc)
+                .ThenByDescending(card => card.CompletedAtUtc).First());
+        _routes = GenerationChatBranchRoutes.Build(supported, _histories);
         Dictionary<Guid, List<Guid>> adjacent = [];
         Dictionary<Guid, Guid> parents = [];
 
         foreach (GenerationItemViewModel card in byId.Values.OrderBy(card => card.CreatedAtUtc)
             .ThenBy(card => card.ChatGroup?.VariantOrdinal).ThenBy(card => card.Id))
         {
-            adjacent.TryAdd(card.Id, new List<Guid>());
+            adjacent.TryAdd(GenerationChatIdentity.GetConversationId(card), new List<Guid>());
 
             Guid[] route = GetRoute(card);
 
@@ -335,7 +338,7 @@ public sealed partial class GenerationChatBranchMapViewModel : ObservableObject,
 
     private void RebuildNodes()
     {
-        Guid selectedId = (IsComposerOpen ? _currentCard?.Id : SelectedNode?.Card?.Id ?? SelectedNode?.Id) ?? _anchorId;
+        Guid selectedId = IsComposerOpen ? _currentId ?? _anchorId : SelectedNode?.Id ?? _anchorId;
         UpdateNodes(BuildNodes(_cards, _anchorId, _currentId));
         SelectedNode = Nodes.FirstOrDefault(node => node.Id == selectedId)
             ?? Nodes.FirstOrDefault(node => node.Id == _anchorId)

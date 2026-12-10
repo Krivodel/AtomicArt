@@ -48,36 +48,25 @@ public sealed class GenerationChatSessionViewModelTests
 
         await session.OpenGroupAsync(group, gallery.Items[0], CancellationToken.None);
 
-        GenerationChatMessageViewModel reply = session.Messages.Last();
+        GenerationChatMessageViewModel reply = session.Messages.Last().Responses.Single();
         reply.Images.Select(image => image.Reference).Should().Equal(images);
-        reply.Images.Should().OnlyContain(image => image.CanChoose && !image.IsPending && !image.IsFailed);
+        reply.Images.Should().OnlyContain(image => !image.IsPending && !image.IsFailed);
+        reply.CanChooseVariant.Should().BeTrue();
+        session.VariantCount.Should().Be(1);
         GenerationItemViewModel removed = gallery.Items[deletedIndex];
         await gallery.DeleteOrCancelCommand.ExecuteAsync(removed);
 
         gallery.Items.Should().HaveCount(2);
-        reply.Images.Should().HaveCount(2).And.OnlyContain(image => image.CanChoose);
-        reply.Images.Select(session.GetVariantCard).Should().Equal(gallery.Items);
+        reply.Images.Should().HaveCount(3);
+        reply.CanChooseVariant.Should().BeTrue();
+        session.GetVariantCard(reply).Should().Be(gallery.Items[0]);
         gallery.Items.Should().OnlyContain(card => card.ChatHistory != null
             && card.ChatHistory.Messages.Last().Images.Count == 3);
         await session.OpenSessionAsync(gallery.Items[0], null, CancellationToken.None);
         session.Messages.Last().Images.Select(image => image.Reference).Should().Equal(images);
     }
 
-    [Fact]
-    public void GetResultCardIds_WithMultipleImages_IncludesEveryCardForChatContextUpdates()
-    {
-        Guid id = Guid.Parse("11111111-1111-1111-1111-111111111111");
-        GenerationReference[] images = Enumerable.Range(0, 3)
-            .Select(index => new GenerationReference(new string((char)('a' + index), 64), $"{index}.png", "image/png")).ToArray();
-        GenerationChatRun run = new(id);
-        run.Complete(new GenerationChatResult("Objects", images[0]) { Images = images });
-
-        IReadOnlyList<Guid> cardIds = run.GetResultCardIds();
-
-        cardIds.Should().Equal(Enumerable.Range(0, 3).Select(index => GenerationImageIdentity.Create(id, index)));
-    }
-
-    private static GenerationChatSessionViewModel CreateSession(IGenerationReferenceStore references)
+    internal static GenerationChatSessionViewModel CreateSession(IGenerationReferenceStore references)
     {
         GenerationChatMediaService media = GenerationChatMediaServiceTestFactory.Create(references,
             Mock.Of<IAtomicArtDataPathProvider>());

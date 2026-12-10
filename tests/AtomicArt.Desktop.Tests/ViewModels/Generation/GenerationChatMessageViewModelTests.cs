@@ -16,16 +16,52 @@ namespace AtomicArt.Desktop.Tests.ViewModels.Generation;
 
 public sealed class GenerationChatMessageViewModelTests
 {
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(false, false, true)]
+    public void ShowsText_WithImages_PreservesConversationTextAndHidesOnlyPreviewCaptions(bool assistant, bool withImage, bool expected)
+    {
+        GenerationReference[] images = withImage
+            ? new GenerationReference[] { new("image", "image.png", "image/png") } : Array.Empty<GenerationReference>();
+        GenerationChatMessage message = new(assistant, "Text", new DateTime(2026, 12, 10), images);
+        using GenerationChatMessageViewModel viewModel = CreateViewModel(message);
+
+        viewModel.ShowsText.Should().Be(expected);
+        viewModel.ShowsPreviewText.Should().Be(!withImage);
+        viewModel.Snapshot().Text.Should().Be("Text");
+    }
+
+    [Fact]
+    public void CompleteImage_WithUnchangedText_NotifiesThatTheCaptionIsHidden()
+    {
+        GenerationChatMessage message = new(true, "Reply", new DateTime(2026, 12, 10), Array.Empty<GenerationReference>());
+        using GenerationChatMessageViewModel viewModel = CreateViewModel(message);
+        Guid runId = Guid.Parse("11111111-1111-1111-1111-111111111111");
+        viewModel.AddPendingImage(runId);
+        viewModel.ShowsPreviewText.Should().BeTrue();
+        bool captionHidden = false;
+        viewModel.PropertyChanged += (_, change) =>
+        {
+            if (change.PropertyName == nameof(GenerationChatMessageViewModel.ShowsPreviewText) && !viewModel.ShowsPreviewText)
+            {
+                captionHidden = true;
+            }
+        };
+
+        viewModel.CompleteImage(runId, new GenerationChatResult("Reply", new GenerationReference("image", "image.png", "image/png")));
+
+        viewModel.ShowsText.Should().BeTrue();
+        viewModel.ShowsPreviewText.Should().BeFalse();
+        captionHidden.Should().BeTrue();
+    }
+
     [Fact]
     public void CompleteImage_WithThreeResults_PreservesAllImagesInMessageSnapshotAndRestoredHistory()
     {
         GenerationChatMessage message = new(true, string.Empty, new DateTime(2026, 12, 10), Array.Empty<GenerationReference>());
-        Mock<IGenerationReferenceStore> references = new();
-        GenerationChatMediaService media = GenerationChatMediaServiceTestFactory.Create(
-            references.Object, Mock.Of<IAtomicArtDataPathProvider>());
-        using GenerationChatMessageViewModel viewModel = new(message, media, references.Object,
-            new NanoBanana2PanelTextFormatter(TestLocalizationTextProvider.Default), Mock.Of<ITextClipboardService>(),
-            (_, _, _) => Task.CompletedTask, new TestViewModelErrorHandler(), Mock.Of<IDialogService>());
+        using GenerationChatMessageViewModel viewModel = CreateViewModel(message);
         Guid id = Guid.Parse("11111111-1111-1111-1111-111111111111");
         viewModel.AddPendingImage(id);
         GenerationReference[] images = Enumerable.Range(0, 3)
@@ -131,14 +167,7 @@ public sealed class GenerationChatMessageViewModelTests
 
         viewModel.CompleteImage(runId, reply);
 
-        if (variantChoice)
-        {
-            viewModel.Snapshot().ToolEvents.Should().BeNull();
-        }
-        else
-        {
-            viewModel.Snapshot().ToolEvents.Should().Equal(toolEvents);
-        }
+        viewModel.Snapshot().ToolEvents.Should().Equal(toolEvents);
 
         viewModel.Snapshot().Skill.Should().Be(reply.Skill);
         viewModel.Snapshot().Text.Should().Be("Reply");
@@ -205,5 +234,16 @@ public sealed class GenerationChatMessageViewModelTests
         viewModel.IsEditing.Should().BeFalse();
         viewModel.IsLoading.Should().BeFalse();
         references.Verify(store => store.Release(It.Is<Guid>(id => id != Guid.Empty)), Times.Once);
+    }
+
+    private static GenerationChatMessageViewModel CreateViewModel(GenerationChatMessage message)
+    {
+        IGenerationReferenceStore references = Mock.Of<IGenerationReferenceStore>();
+        GenerationChatMediaService media = GenerationChatMediaServiceTestFactory.Create(references,
+            Mock.Of<IAtomicArtDataPathProvider>());
+
+        return new GenerationChatMessageViewModel(message, media, references,
+            new NanoBanana2PanelTextFormatter(TestLocalizationTextProvider.Default), Mock.Of<ITextClipboardService>(),
+            (_, _, _) => Task.CompletedTask, new TestViewModelErrorHandler(), Mock.Of<IDialogService>());
     }
 }

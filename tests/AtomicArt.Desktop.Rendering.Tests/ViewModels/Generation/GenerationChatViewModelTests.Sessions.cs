@@ -17,16 +17,15 @@ namespace AtomicArt.Desktop.Rendering.Tests.ViewModels.Generation;
 
 public sealed partial class GenerationChatViewModelTests
 {
-    [Theory]
-    [InlineData(1)]
-    [InlineData(2)]
-    public async Task SubmitAsync_WithTwoAcceptedClicks_QueuesBothInTheOriginalGroup(int firstCount)
+    [Fact]
+    public async Task SubmitAsync_WithTwoAcceptedVariantClicks_QueuesBothInTheOriginalGroup()
     {
+        const int FirstCount = 2;
         using ChatContext context = new();
         await context.Chat.OpenCommand.ExecuteAsync(await context.RestoreSourceAsync());
         ImageModelOption model = LocalCodexImageModel.Option;
         NanoBanana2GenerationParameters parameters = new(model, model.DisplayName, "A queued prompt", "auto", "auto",
-            0d, firstCount, Array.Empty<AttachedImageDto>());
+            0d, FirstCount, Array.Empty<AttachedImageDto>());
         TaskCompletionSource admitted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         List<GenerationChatBatch> batches = [];
         Task first = context.Chat.SubmitAsync(parameters, (sent, _) =>
@@ -52,7 +51,7 @@ public sealed partial class GenerationChatViewModelTests
 
         batches.Should().HaveCount(2);
         batches[1].History.Should().BeSameAs(batches[0].History);
-        context.Chat.Messages[^1].Images.Should().HaveCount(firstCount + 2);
+        GetReplies(context.Chat).Length.Should().Be(FirstCount + 2);
 
         foreach (GenerationChatRun run in batches[1].Runs)
         {
@@ -100,8 +99,7 @@ public sealed partial class GenerationChatViewModelTests
         using ChatContext context = new();
         await context.Chat.OpenCommand.ExecuteAsync(await context.RestoreSourceAsync());
         GenerationChatBatch first = await GenerationChatViewModelTests.SubmitParallelAsync(context.Chat);
-        GenerationChatMessageViewModel reply = context.Chat.Messages[^1];
-        GenerationChatImageViewModel[] originals = reply.Images.ToArray();
+        GenerationChatMessageViewModel[] originals = GetReplies(context.Chat);
         int messageCount = context.Chat.Messages.Count;
 
         if (completed)
@@ -115,12 +113,10 @@ public sealed partial class GenerationChatViewModelTests
         GenerationChatBatch next = await GenerationChatViewModelTests.SubmitParallelAsync(context.Chat);
 
         context.Chat.Messages.Should().HaveCount(messageCount);
-        context.Chat.Messages[^1].Should().BeSameAs(reply);
-        reply.Images.Should().HaveCount(4);
-        reply.Images.Take(2).Should().Equal(originals);
+        GetReplies(context.Chat).Take(2).Should().Equal(originals);
         next.History.Should().BeSameAs(first.History);
         next.UserMessage.Should().BeSameAs(first.UserMessage);
-        reply.Images.Skip(2).Should().OnlyContain(image => image.IsPending);
+        context.Chat.Messages.Last().Responses.TakeLast(2).Should().OnlyContain(message => message.HasPendingResults);
         context.Chat.CanAddVariants.Should().BeTrue();
         context.Chat.CanSubmit.Should().BeTrue();
 
@@ -139,22 +135,22 @@ public sealed partial class GenerationChatViewModelTests
         GenerationItemViewModel source = await context.RestoreSourceAsync();
         await context.Chat.OpenCommand.ExecuteAsync(source);
         GenerationChatBatch first = await GenerationChatViewModelTests.SubmitParallelAsync(context.Chat);
-        GenerationChatMessageViewModel originalReply = context.Chat.Messages[^1];
+        GenerationChatMessageViewModel originalReply = context.Chat.Messages[^1].Responses[0];
         GenerationChatResult result = context.AddResultCard(first, "The first chat result");
 
         if (completeBeforeLeaving)
         {
-            await GenerationChatViewModelTests.CompleteVariantAsync(originalReply.Images[0], () => first.Runs[0].Complete(result));
+            await GenerationChatViewModelTests.CompleteVariantAsync(originalReply, () => first.Runs[0].Complete(result));
         }
 
         GenerationItemViewModel other = context.AddSourceCard("Another chat");
         await context.Chat.OpenCommand.ExecuteAsync(other);
         GenerationChatBatch second = await GenerationChatViewModelTests.SubmitParallelAsync(context.Chat);
-        GenerationChatMessageViewModel otherReply = context.Chat.Messages[^1];
+        GenerationChatMessageViewModel otherReply = context.Chat.Messages[^1].Responses[1];
 
         if (!completeBeforeLeaving)
         {
-            await GenerationChatViewModelTests.CompleteVariantAsync(originalReply.Images[0], () => first.Runs[0].Complete(result));
+            await GenerationChatViewModelTests.CompleteVariantAsync(originalReply, () => first.Runs[0].Complete(result));
         }
 
         otherReply.Images.Should().OnlyContain(image => image.IsPending);
@@ -162,14 +158,14 @@ public sealed partial class GenerationChatViewModelTests
 
         context.Chat.Messages[^1].Should().NotBeSameAs(originalReply);
         await context.Chat.OpenGroupCommand.ExecuteAsync(context.Chat.Messages[^1].Groups.Single());
-        context.Chat.Messages[^1].Should().BeSameAs(originalReply);
-        originalReply.Images.Should().HaveCount(2);
+        context.Chat.Messages[^1].Responses[0].Should().BeSameAs(originalReply);
+        originalReply.Images.Should().HaveCount(1);
         originalReply.Images[0].Reference.Should().Be(result.Image);
-        originalReply.Images[0].CanChoose.Should().BeTrue();
-        originalReply.Images[1].IsPending.Should().BeTrue();
+        originalReply.CanChooseVariant.Should().BeTrue();
+        context.Chat.Messages[^1].HasPendingResults.Should().BeTrue();
         await context.Chat.OpenCommand.ExecuteAsync(other);
         await context.Chat.OpenGroupCommand.ExecuteAsync(context.Chat.Messages[^1].Groups.Single());
-        context.Chat.Messages[^1].Should().BeSameAs(otherReply);
+        context.Chat.Messages[^1].Responses[1].Should().BeSameAs(otherReply);
 
         foreach (GenerationChatRun run in first.Runs.Concat(second.Runs))
         {
@@ -194,7 +190,7 @@ public sealed partial class GenerationChatViewModelTests
         await context.Chat.OpenCommand.ExecuteAsync(source);
         panel.Prompt.Should().Be("Draft written before opening a chat");
         GenerationChatBatch batch = await SubmitParallelAsync(context.Chat);
-        GenerationChatMessageViewModel variants = context.Chat.Messages[^1];
+        GenerationChatMessageViewModel variants = context.Chat.Messages[^1].Responses[0];
         GenerationChatResult result = context.AddResultCard(batch, "Ready branch");
         panel.Prompt.Should().Be("Draft written before opening a chat");
         panel.Prompt = batch.UserMessage.Text;
@@ -203,7 +199,7 @@ public sealed partial class GenerationChatViewModelTests
 
         await context.Chat.OpenCommand.ExecuteAsync(other);
         panel.Prompt.Should().Be(draft);
-        await CompleteVariantAsync(variants.Images[0], () => batch.Runs[0].Complete(result));
+        await CompleteVariantAsync(variants, () => batch.Runs[0].Complete(result));
         panel.Prompt.Should().Be(draft);
         await context.Chat.OpenCommand.ExecuteAsync(source);
         panel.Prompt.Should().Be(draft);
@@ -215,7 +211,7 @@ public sealed partial class GenerationChatViewModelTests
         panel.Prompt.Should().Be("Draft for the selected branch");
         context.Chat.ExpandCommand.Execute(null);
         panel.Prompt.Should().Be("Draft for the selected branch");
-        await context.Chat.ChooseVariantCommand.ExecuteAsync(variants.Images[0]);
+        await context.Chat.ChooseVariantCommand.ExecuteAsync(variants);
 
         panel.Prompt.Should().Be("Draft for the selected branch");
         panel.GenerateCommand.CanExecute(null).Should().BeTrue();
@@ -258,14 +254,14 @@ public sealed partial class GenerationChatViewModelTests
         panel.GenerateButtonText.Should().Be("Choose a branch");
         await panel.GenerateCommand.ExecuteAsync(null);
         requests.Should().HaveCount(2).And.AllSatisfy(request => request.Request.Prompt.Should().Be("The fixed prompt"));
-        context.Chat.Messages[^1].Images.Should().HaveCount(2);
+        GetReplies(context.Chat).Length.Should().Be(2);
         GenerationChatHistory history = requests[0].StartSnapshot.ChatHistory ?? throw new InvalidOperationException();
         GenerationChatRun firstRun = requests[0].ChatRun ?? throw new InvalidOperationException();
         GenerationChatBatch batch = new(history, new GenerationChatMessage(false, "The fixed prompt", new DateTime(2026, 11, 24),
             Array.Empty<GenerationReference>()), new[] { firstRun });
         GenerationChatResult result = context.AddResultCard(batch, "A chosen result");
         await GenerationChatViewModelTests.WaitForBusyChangeAsync(context.Chat, () => firstRun.Complete(result));
-        GenerationChatImageViewModel chosen = context.Chat.Messages[^1].Images[0];
+        GenerationChatMessageViewModel chosen = GetReplies(context.Chat).Single(message => message.ResponseId == firstRun.Id);
 
         await context.Chat.ChooseVariantCommand.ExecuteAsync(chosen);
 
@@ -344,8 +340,8 @@ public sealed partial class GenerationChatViewModelTests
             request.ChatReferences.Should().Equal(first.UserMessage.Images);
             (request.StartSnapshot.ChatGroup?.Id).Should().Be(first.Group?.Id);
         });
-        context.Chat.Messages[^1].Should().BeSameAs(reply);
-        reply.Images.Should().HaveCount(5);
+        context.Chat.Messages.Should().Contain(reply);
+        GetReplies(context.Chat).Length.Should().Be(5);
         panel.Prompt.Should().Be(draft);
         panel.AttachedImages.Should().ContainSingle().Which.Should().BeSameAs(draftAttachment);
         panel.GenerateCommand.CanExecute(null).Should().BeFalse();
@@ -360,13 +356,13 @@ public sealed partial class GenerationChatViewModelTests
         }
     }
 
-    private static async Task CompleteVariantAsync(GenerationChatImageViewModel image, Action complete)
+    private static async Task CompleteVariantAsync(GenerationChatMessageViewModel image, Action complete)
     {
         TaskCompletionSource ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         void OnChanged(object? sender, PropertyChangedEventArgs e)
         {
-            if (image.CanChoose)
+            if (image.CanChooseVariant)
             {
                 ready.TrySetResult();
             }

@@ -216,7 +216,8 @@ public sealed partial class GenerationChatViewModelTests : DesktopControlTestBas
                 });
 
                 Button[] choices = view.GetVisualDescendants().OfType<Button>()
-                    .Where(button => button.Classes.Contains("generation-chat-choose")).ToArray();
+                    .Where(button => button.Classes.Contains("generation-chat-choose")
+                        && button.DataContext is GenerationChatMessageViewModel { ResponseId: not null }).ToArray();
                 choices.Should().HaveCount(2).And.OnlyContain(button => !button.IsVisible && button.Bounds.Height == 0d);
 
                 foreach (GenerationChatRun run in batch.Runs)
@@ -328,9 +329,11 @@ public sealed partial class GenerationChatViewModelTests : DesktopControlTestBas
                 bool sawClosing = false;
                 void TrackClosing(object? sender, AvaloniaPropertyChangedEventArgs args)
                 {
-                    if (args.Property == GenerationChatMessageView.EditorProgressProperty)
+                    if (args.Property == GenerationChatMessageView.EditorProgressProperty
+                        && message.EditorProgress is > 0d and < 1d)
                     {
-                        sawClosing |= message.EditorProgress is > 0d and < 1d;
+                        sawClosing = true;
+                        message.IsEditorPresented.Should().BeTrue();
                     }
                 }
                 message.PropertyChanged += TrackClosing;
@@ -349,7 +352,6 @@ public sealed partial class GenerationChatViewModelTests : DesktopControlTestBas
 
                 window.UpdateLayout();
                 model.IsEditing.Should().BeFalse();
-                message.IsEditorPresented.Should().BeTrue();
                 message.Bounds.Height.Should().BeLessThanOrEqualTo(expanded);
                 await GenerationChatViewModelTests.WaitForFramesAsync(window, () => message.EditorProgress == 0d);
                 message.PropertyChanged -= TrackClosing;
@@ -426,22 +428,21 @@ public sealed partial class GenerationChatViewModelTests : DesktopControlTestBas
                 GenerationChatBatch batch = await GenerationChatViewModelTests.SubmitParallelAsync(context.Chat);
                 await GenerationChatViewModelTests.WaitForFramesAsync(window, () => view.GetVisualDescendants().OfType<GenerationChatMessageView>()
                     .Last().ArrivalProgress == 1d);
-                GenerationChatResult result = context.AddResultCard(batch, "A completed variant");
-                await GenerationChatViewModelTests.WaitForBusyChangeAsync(context.Chat, () => batch.Runs[0].Complete(result));
+                GenerationChatResult result = context.AddResultCard(batch, "A completed variant", index: 1);
+                await GenerationChatViewModelTests.WaitForBusyChangeAsync(context.Chat, () => batch.Runs[1].Complete(result));
                 GenerationChatMessageView reply = view.GetVisualDescendants().OfType<GenerationChatMessageView>().Last();
-                TextBox text = reply.FindControl<TextBox>("MessageEditor") ?? throw new InvalidOperationException();
+                GenerationChatResponseView response = reply.GetVisualDescendants().OfType<GenerationChatResponseView>().Last();
                 window.CaptureRenderedFrame()?.Dispose();
-                Point caption = text.TranslatePoint(new Point(10d, 10d), window) ?? throw new InvalidOperationException();
+                Point responseOrigin = response.TranslatePoint(new Point(10d, 10d), window) ?? throw new InvalidOperationException();
 
-                window.MouseMove(caption, RawInputModifiers.None);
+                window.MouseMove(responseOrigin, RawInputModifiers.None);
                 await GenerationChatViewModelTests.WaitForFramesAsync(window, () => reply.ToolsRevealProgress == 1d);
 
                 Button[] choices = reply.GetVisualDescendants().OfType<Button>()
                     .Where(button => button.Classes.Contains("generation-chat-choose")).ToArray();
-                choices[0].IsVisible.Should().BeTrue();
-                choices[1].IsVisible.Should().BeFalse();
-                Button choose = choices[0];
-                GenerationChatImageFrame image = reply.GetVisualDescendants().OfType<GenerationChatImageFrame>().First();
+                choices.Count(button => button.IsVisible).Should().Be(1);
+                Button choose = choices.Single(button => button.IsVisible);
+                GenerationChatImageFrame image = response.GetVisualDescendants().OfType<GenerationChatImageFrame>().First();
                 StackPanel tools = reply.GetVisualDescendants().OfType<StackPanel>()
                     .Single(panel => panel.Classes.Contains("generation-chat-tools"));
                 double imageBottom = (image.TranslatePoint(new Point(0d, image.Bounds.Height), reply) ?? throw new InvalidOperationException()).Y;
@@ -471,8 +472,9 @@ public sealed partial class GenerationChatViewModelTests : DesktopControlTestBas
                 window.MouseUp(imageCenter, MouseButton.Left);
                 context.ImageViewer.Verify(viewer => viewer.OpenAsync(It.IsAny<GalleryImageViewerRequest>(),
                     It.IsAny<CancellationToken>()), Times.Once);
-                GenerationChatViewModelTests.SaveChatFrame(window, "parallel-choice.png");
-                batch.Runs[1].Complete(null);
+                using Bitmap frame = window.CaptureRenderedFrame() ?? throw new InvalidOperationException();
+                SaveRenderedFrame(frame, "parallel-choice.png");
+                batch.Runs[0].Complete(null);
             }
             finally
             {
@@ -541,6 +543,8 @@ public sealed partial class GenerationChatViewModelTests : DesktopControlTestBas
             {
                 await context.Chat.OpenCommand.ExecuteAsync(await context.RestoreSourceAsync(result));
                 await GenerationChatViewModelTests.WaitForFramesAsync(window, () => view.IsPresented);
+                await GenerationChatViewModelTests.WaitForFramesAsync(window, () =>
+                    view.FindControl<Border>("HistoryChrome")?.Opacity == 1d);
                 ItemsControl items = view.FindControl<ItemsControl>("ChatItems")
                     ?? throw new InvalidOperationException("The chat message list is unavailable.");
                 ItemsPresenter presenter = items.GetVisualDescendants().OfType<ItemsPresenter>().First();
@@ -800,9 +804,8 @@ public sealed partial class GenerationChatViewModelTests : DesktopControlTestBas
         using ChatContext context = new();
         await context.Chat.OpenCommand.ExecuteAsync(await context.RestoreSourceAsync());
         GenerationChatBatch batch = await GenerationChatViewModelTests.SubmitParallelAsync(context.Chat);
-        GenerationChatMessageViewModel groupedReply = context.Chat.Messages[^1];
-        GenerationChatImageViewModel ready = groupedReply.Images[0];
-        GenerationChatImageViewModel pending = groupedReply.Images[1];
+        GenerationChatMessageViewModel ready = context.Chat.Messages[^1].Responses[0];
+        GenerationChatMessageViewModel pending = context.Chat.Messages[^1].Responses[1];
         GenerationChatResult result = context.AddResultCard(batch, "First variant");
 
         await GenerationChatViewModelTests.WaitForBusyChangeAsync(context.Chat, () => batch.Runs[0].Complete(result));
@@ -813,8 +816,8 @@ public sealed partial class GenerationChatViewModelTests : DesktopControlTestBas
         }
 
         context.Chat.IsBusy.Should().BeTrue();
-        ready.CanChoose.Should().BeTrue();
-        pending.CanChoose.Should().BeFalse();
+        ready.CanChooseVariant.Should().BeTrue();
+        pending.CanChooseVariant.Should().BeFalse();
 
         await context.Chat.ChooseVariantCommand.ExecuteAsync(ready);
 
@@ -939,6 +942,13 @@ public sealed partial class GenerationChatViewModelTests : DesktopControlTestBas
         }, CancellationToken.None);
 
         return Assert.IsType<GenerationChatBatch>(batch);
+    }
+
+    private static GenerationChatMessageViewModel[] GetReplies(GenerationChatViewModel chat)
+    {
+        return chat.Messages.SelectMany(message => message.HasResponses
+                ? (IEnumerable<GenerationChatMessageViewModel>)message.Responses : new GenerationChatMessageViewModel[] { message })
+            .Where(message => message.ResponseId is not null).ToArray();
     }
 
     private static async Task WaitForBusyChangeAsync(GenerationChatViewModel chat, Action complete)
@@ -1068,6 +1078,7 @@ public sealed partial class GenerationChatViewModelTests : DesktopControlTestBas
         public GenerationChatResult AddResultCard(GenerationChatBatch batch, string text, int index = 0, bool textOnly = false)
         {
             GenerationChatResult result = textOnly ? new GenerationChatResult(text, null) { IsTextReply = true } : CreateResult(text);
+            result = result with { ResponseId = batch.Runs[index].Id, ConversationId = batch.Runs[index].ConversationId ?? batch.Runs[index].Id };
             GenerationItemDto item = GenerationItemDtoTestFactory.Create(
                 id: batch.Runs[index].Id, prompt: batch.UserMessage.Text, imagePath: null) with
             {
@@ -1084,6 +1095,35 @@ public sealed partial class GenerationChatViewModelTests : DesktopControlTestBas
                 item.CreatedAtUtc, GenerationItemStatusDescriptorRegistryTestFactory.Create(), TestLocalizationTextProvider.Default);
             _items.AddPlaceholders(new GenerationItemViewModel[] { card });
             card.UpdateFromResult(item, null, null, result);
+
+            return result;
+        }
+
+        public async Task<GenerationChatResult> AddResultCardsAsync(GenerationChatBatch batch, int index, int imageCount)
+        {
+            GenerationChatRun run = batch.Runs[index];
+            GenerationReference[] images = Enumerable.Range(0, imageCount).Select(ordinal =>
+                new GenerationReference($"result-{index}-{ordinal}", $"{index}-{ordinal}.png", "image/png")).ToArray();
+            GenerationChatResult result = new($"Response {index}", images[0])
+            {
+                ResponseId = run.Id,
+                ConversationId = run.ConversationId ?? run.Id,
+                Images = images
+            };
+            DateTime created = new DateTime(2026, 12, 10, 10, 0, 0, DateTimeKind.Utc).AddSeconds(index);
+            GenerationStartSnapshot start = new(LocalCodexImageModel.Id, "Codex", batch.UserMessage.Text, "auto", "auto",
+                1, 0, created)
+            {
+                ChatHistory = batch.History,
+                ChatGroup = batch.Group is { } group ? group with { VariantOrdinal = run.Ordinal } : null
+            };
+            GalleryLifecycleViewStateController view = new(new ImmediateUiThreadDispatcher(), GalleryOperations.Object, _items);
+            await view.ApplyStartedAsync(new GenerationLifecycleEvent(run.Id, GenerationLifecycleStatus.Started, start, null, null), CancellationToken.None);
+            GalleryCompletedItemUpdate[] updates = images.Select((image, ordinal) =>
+                new GalleryCompletedItemUpdate(new GenerationItemDto(GenerationImageIdentity.Create(run.Id, ordinal),
+                    LocalCodexImageModel.Id, "Codex", start.Prompt, "auto", "auto", created, GenerationItemStatus.Generated,
+                    image.FileName), image.FileName, null, result)).ToArray();
+            await view.ApplyCompletedAsync(run.Id, updates, CancellationToken.None);
 
             return result;
         }
@@ -1111,9 +1151,9 @@ public sealed partial class GenerationChatViewModelTests : DesktopControlTestBas
         }
 
         public GenerationReferencePreviewLoader CreateDelayedPreviewLoader(TaskCompletionSource decoding, Task ready,
-            int width = 320, int height = 320)
+            int width = 320, int height = 320, SKColor? color = null)
         {
-            byte[] bytes = GalleryThumbnailTestImages.CreatePngBytes(width, height);
+            byte[] bytes = GalleryThumbnailTestImages.CreatePngBytes(width, height, color ?? SKColors.CornflowerBlue);
             _references.Setup(store => store.ReadAsync(
                 It.IsAny<GenerationReference>(),
                 It.IsAny<Func<Stream, CancellationToken, Task<PreviewImageDimensions?>>>(),

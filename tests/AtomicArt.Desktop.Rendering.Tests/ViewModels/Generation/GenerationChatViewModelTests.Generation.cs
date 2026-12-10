@@ -21,14 +21,15 @@ public sealed partial class GenerationChatViewModelTests
         GenerationItemViewModel source = await context.RestoreSourceAsync(context.CreateResult("Image") with { ImageGeneration = call });
         await context.Chat.OpenCommand.ExecuteAsync(source);
         GenerationChatBatch batch = await SubmitParallelAsync(context.Chat);
-        GenerationChatMessageViewModel variants = context.Chat.Messages[^1];
+        GenerationChatMessageViewModel firstVariant = context.Chat.Messages[^1].Responses[0];
+        GenerationChatMessageViewModel secondVariant = context.Chat.Messages[^1].Responses[1];
         GenerationChatResult image = context.AddResultCard(batch, "Image variant");
         GenerationChatResult text = context.AddResultCard(batch, "Text variant", index: 1, textOnly: true);
-        await CompleteVariantAsync(variants.Images[0], () => batch.Runs[0].Complete(image));
-        await CompleteVariantAsync(variants.Images[1], () => batch.Runs[1].Complete(text));
+        await CompleteVariantAsync(firstVariant, () => batch.Runs[0].Complete(image));
+        await CompleteVariantAsync(secondVariant, () => batch.Runs[1].Complete(text));
 
-        variants.Images[1].TextReply.Should().Be(text.Text);
-        await context.Chat.ChooseVariantCommand.ExecuteAsync(variants.Images[1]);
+        secondVariant.Text.Should().Be(text.Text);
+        await context.Chat.ChooseVariantCommand.ExecuteAsync(secondVariant);
 
         GenerationChatMessageViewModel reply = context.Chat.Messages[^1];
         reply.Images.Should().BeEmpty();
@@ -36,7 +37,7 @@ public sealed partial class GenerationChatViewModelTests
         reply.EditCommand.Execute(null);
         reply.EditText = "Edited text variant";
         await reply.SaveCommand.ExecuteAsync(null);
-        variants.Images[1].TextReply.Should().Be(reply.Text);
+        secondVariant.Text.Should().Be(reply.Text);
         context.Chat.OpenBranchMapCommand.Execute(null);
         GenerationItemViewModel selected = Assert.IsType<GenerationItemViewModel>(context.Chat.BranchMap.Nodes.Single(node => node.IsCurrent).Card);
         selected.TextReplyPreview.Should().Be(reply.Text);

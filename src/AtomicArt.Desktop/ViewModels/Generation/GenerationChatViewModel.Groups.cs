@@ -10,7 +10,8 @@ public sealed partial class GenerationChatViewModel
     [RelayCommand(CanExecute = nameof(CanReturn))]
     private Task ReturnToSourceAsync(CancellationToken ct)
     {
-        GenerationItemViewModel? source = _gallery?.Items.FirstOrDefault(card => card.Id == _active?.Group?.SourceCardId);
+        GenerationItemViewModel? source = _gallery?.Items.FirstOrDefault(card =>
+            GenerationChatIdentity.GetConversationId(card) == _active?.Group?.SourceCardId);
 
         return source is null ? Task.CompletedTask : OpenAsync(source, ct);
     }
@@ -100,23 +101,26 @@ public sealed partial class GenerationChatViewModel
 
         Dictionary<Guid, GenerationChatGroupViewModel> links = [];
 
-        foreach (IGrouping<Guid, GenerationItemViewModel> cards in _gallery.Items.Where(card => card.ChatGroup?.SourceCardId == source.Id)
+        Guid sourceId = GenerationChatIdentity.GetConversationId(source);
+
+        foreach (IGrouping<Guid, GenerationItemViewModel> cards in _gallery.Items.Where(card => card.ChatGroup?.SourceCardId == sourceId)
             .GroupBy(card => card.ChatGroup?.Id ?? Guid.Empty))
         {
             GenerationItemViewModel first = cards.OrderBy(card => card.CreatedAtUtc).First();
 
             if (first.ChatGroup is { } group)
             {
-                links.Add(group.Id, new GenerationChatGroupViewModel(group, first.Prompt, cards.Count(), _formatter));
+                links.Add(group.Id, new GenerationChatGroupViewModel(group, first.Prompt,
+                    cards.Select(GenerationChatIdentity.GetResponseId).Distinct().Count(), _formatter));
             }
         }
 
-        foreach (GenerationChatSessionViewModel session in _groups.Values.Where(session => session.Group?.SourceCardId == source.Id))
+        foreach (GenerationChatSessionViewModel session in _groups.Values.Where(session => session.Group?.SourceCardId == sourceId))
         {
             if (session.Group is { } group && session.HasGroupVariants)
             {
                 links[group.Id] = new GenerationChatGroupViewModel(group, session.RepeatPrompt ?? string.Empty,
-                    session.Messages[^1].Images.Count, _formatter);
+                    session.VariantCount, _formatter);
             }
             else if (session.Group is { } empty)
             {

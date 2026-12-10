@@ -397,13 +397,18 @@ public sealed partial class GenerationItemViewModel :
     {
         if (ChatHistory is { IncludesCardTurn: true } complete)
         {
-            return complete.ForCard(Id);
+            return complete.ForCard(GenerationChatIdentity.GetConversationId(this));
         }
 
         GenerationChatMessage prompt = new(false, Prompt, CreatedAtUtc, References ?? Array.Empty<GenerationReference>());
         GenerationChatMessage reply = new(true, ChatResult?.Text ?? string.Empty,
             CompletedAtUtc ?? CreatedAtUtc, ChatResult?.Images ?? (image is null ? Array.Empty<GenerationReference>() : new GenerationReference[] { image }),
-            IsFailed, ChatResult?.ImageGeneration) { SourceCardId = Id, ToolEvents = ChatResult?.ToolEvents, Skill = ChatResult?.Skill };
+            IsFailed, ChatResult?.ImageGeneration)
+        {
+            SourceCardId = GenerationChatIdentity.GetConversationId(this),
+            ToolEvents = ChatResult?.ToolEvents,
+            Skill = ChatResult?.Skill
+        };
 
         return ChatHistory is { } prefix
             ? prefix.AppendTurn(prompt, reply)

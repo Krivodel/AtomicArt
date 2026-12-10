@@ -10,11 +10,20 @@ internal static class GenerationChatBranchRoutes
     internal static Dictionary<Guid, Guid[]> Build(
         IReadOnlyList<GenerationItemViewModel> cards, IReadOnlyDictionary<Guid, GenerationChatHistory> histories)
     {
+        Dictionary<Guid, Guid> conversations = [];
+
+        foreach (GenerationItemViewModel card in cards)
+        {
+            Guid conversationId = GenerationChatIdentity.GetConversationId(card);
+            conversations[card.Id] = conversationId;
+            conversations.TryAdd(GenerationChatIdentity.GetResponseId(card), conversationId);
+        }
+
         return cards.ToDictionary(card => card.Id, card =>
         {
             (GenerationChatHistory? history, int end) = GetContext(card, histories);
 
-            return GetRoute(card, history, end);
+            return GetRoute(card, history, end).Select(id => conversations.GetValueOrDefault(id, id)).Distinct().ToArray();
         });
     }
 
@@ -40,10 +49,12 @@ internal static class GenerationChatBranchRoutes
 
     internal static Guid[] GetDeclaredRoute(GenerationItemViewModel card)
     {
+        Guid conversationId = GenerationChatIdentity.GetConversationId(card);
+
         return (card.ChatGroup is { } group
             ? group.AncestorCardIds.Append(group.SourceCardId)
-            : Enumerable.Empty<Guid>()).Where(id => id != card.Id && id != Guid.Empty)
-            .Distinct().Append(card.Id).ToArray();
+            : Enumerable.Empty<Guid>()).Where(id => id != conversationId && id != Guid.Empty)
+            .Distinct().Append(conversationId).ToArray();
     }
 
     internal static (GenerationChatHistory? History, int End) GetContext(

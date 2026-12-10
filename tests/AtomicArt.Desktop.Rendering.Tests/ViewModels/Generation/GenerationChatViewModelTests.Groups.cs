@@ -38,6 +38,8 @@ public sealed partial class GenerationChatViewModelTests
             try
             {
                 await GenerationChatViewModelTests.WaitForFramesAsync(window, () => view.IsPresented);
+                await GenerationChatViewModelTests.WaitForFramesAsync(window, () =>
+                    view.FindControl<Border>("HistoryChrome")?.Opacity == 1d);
                 Button[] links = view.GetVisualDescendants().OfType<Button>()
                     .Where(button => object.ReferenceEquals(button.Command, context.Chat.OpenGroupCommand)).ToArray();
                 links.Should().HaveCount(2);
@@ -99,22 +101,14 @@ public sealed partial class GenerationChatViewModelTests
         GenerationChatResult result = context.AddResultCard(batch, "Single result", textOnly: textOnly);
 
         await GenerationChatViewModelTests.WaitForBusyChangeAsync(context.Chat, () => batch.Runs[0].Complete(result));
-        await AtomicArt.Tests.Common.AsyncTestWaiter.WaitForConditionAsync(
-            () => context.Chat.NavigateInBackgroundCommand.ExecutionTask is not null, CancellationToken.None);
-
-        if (context.Chat.NavigateInBackgroundCommand.ExecutionTask is { } opening)
-        {
-            await opening;
-        }
-
         context.Chat.CanAddVariants.Should().BeFalse();
         context.Chat.Messages[^1].Text.Should().Be(result.Text);
         context.Chat.Messages.Should().OnlyContain(message => message.CanEdit);
         GenerationChatBatch next = await GenerationChatViewModelTests.SubmitParallelAsync(context.Chat);
-        next.Group?.SourceCardId.Should().Be(batch.Runs[0].Id);
-        next.Group?.AncestorCardIds.Should().Equal(source.Id, batch.Runs[0].Id);
+        next.Group?.SourceCardId.Should().Be(source.Id);
+        next.Group?.AncestorCardIds.Should().Equal(source.Id);
         await context.Chat.OpenCommand.ExecuteAsync(source);
-        context.Chat.Messages.Should().HaveCount(2);
+        context.Chat.Messages.Should().HaveCount(4);
 
         foreach (GenerationChatRun run in next.Runs)
         {
@@ -147,14 +141,6 @@ public sealed partial class GenerationChatViewModelTests
 
         GenerationChatResult result = context.AddResultCard(batch, "The exact image prompt", textOnly: true);
         await WaitForBusyChangeAsync(context.Chat, () => batch.Runs[0].Complete(result));
-        await AtomicArt.Tests.Common.AsyncTestWaiter.WaitForConditionAsync(
-            () => context.Chat.NavigateInBackgroundCommand.ExecutionTask is not null, CancellationToken.None);
-
-        if (context.Chat.NavigateInBackgroundCommand.ExecutionTask is { } navigation)
-        {
-            await navigation;
-        }
-
         context.Chat.IsExpanded.Should().Be(expanded);
         context.Chat.BranchMap.IsOpen.Should().Be(mapOpen);
         context.Chat.Messages[^1].Text.Should().Be(result.Text);
@@ -162,7 +148,7 @@ public sealed partial class GenerationChatViewModelTests
 
         if (mapOpen)
         {
-            context.Chat.BranchMap.Nodes.Single(node => node.IsCurrent).Id.Should().Be(batch.Runs[0].Id);
+            context.Chat.BranchMap.Nodes.Should().ContainSingle().Which.IsCurrent.Should().BeTrue();
         }
     }
 
@@ -229,7 +215,7 @@ public sealed partial class GenerationChatViewModelTests
         await context.Chat.OpenCommand.ExecuteAsync(source);
         string[] originalText = context.Chat.Messages.Select(message => message.Text).ToArray();
         GenerationChatBatch first = await GenerationChatViewModelTests.SubmitParallelAsync(context.Chat);
-        GenerationChatMessageViewModel firstReply = context.Chat.Messages[^1];
+        GenerationChatMessageViewModel firstReply = context.Chat.Messages[^1].Responses[0];
 
         context.Chat.Messages.Should().OnlyContain(message => !message.CanEdit);
         context.Chat.CanReturnToSource.Should().BeTrue();
@@ -241,7 +227,7 @@ public sealed partial class GenerationChatViewModelTests
 
         GenerationChatBatch second = await GenerationChatViewModelTests.SubmitParallelAsync(context.Chat);
         GenerationChatResult result = context.AddResultCard(first, "A late result from the first group");
-        await GenerationChatViewModelTests.CompleteVariantAsync(firstReply.Images[0], () => first.Runs[0].Complete(result));
+        await GenerationChatViewModelTests.CompleteVariantAsync(firstReply, () => first.Runs[0].Complete(result));
 
         second.Group.Should().NotBeNull();
         second.Group?.Id.Should().NotBe(first.Group?.Id ?? Guid.Empty);
@@ -256,13 +242,13 @@ public sealed partial class GenerationChatViewModelTests
             .Equal(first.Group?.Id ?? Guid.Empty, second.Group?.Id ?? Guid.Empty);
         await context.Chat.OpenGroupCommand.ExecuteAsync(context.Chat.Messages[^1].Groups.Single(link => link.Group.Id == first.Group?.Id));
 
-        context.Chat.Messages[^1].Should().BeSameAs(firstReply);
+        context.Chat.Messages[^1].Responses[0].Should().BeSameAs(firstReply);
         firstReply.Images[0].Reference.Should().Be(result.Image);
         GenerationChatBatch repeated = await GenerationChatViewModelTests.SubmitParallelAsync(context.Chat);
         repeated.Group.Should().BeSameAs(first.Group);
         repeated.UserMessage.Should().BeSameAs(first.UserMessage);
         repeated.History.Should().BeSameAs(first.History);
-        firstReply.Images.Should().HaveCount(4);
+        GetReplies(context.Chat).Length.Should().Be(4);
 
         foreach (GenerationChatRun run in first.Runs.Concat(second.Runs).Concat(repeated.Runs))
         {
@@ -279,11 +265,12 @@ public sealed partial class GenerationChatViewModelTests
         GenerationItemViewModel source = await context.RestoreSourceAsync();
         await context.Chat.OpenCommand.ExecuteAsync(source);
         GenerationChatBatch batch = await GenerationChatViewModelTests.SubmitParallelAsync(context.Chat);
-        GenerationChatMessageViewModel reply = context.Chat.Messages[^1];
+        GenerationChatMessageViewModel firstReply = context.Chat.Messages[^1].Responses[0];
+        GenerationChatMessageViewModel secondReply = context.Chat.Messages[^1].Responses[1];
         GenerationChatResult first = context.AddResultCard(batch, "First");
         GenerationChatResult second = context.AddResultCard(batch, "Second", index: 1);
-        await GenerationChatViewModelTests.CompleteVariantAsync(reply.Images[0], () => batch.Runs[0].Complete(first));
-        await GenerationChatViewModelTests.CompleteVariantAsync(reply.Images[1], () => batch.Runs[1].Complete(second));
+        await GenerationChatViewModelTests.CompleteVariantAsync(firstReply, () => batch.Runs[0].Complete(first));
+        await GenerationChatViewModelTests.CompleteVariantAsync(secondReply, () => batch.Runs[1].Complete(second));
 
         if (!groupOpen)
         {
@@ -292,7 +279,7 @@ public sealed partial class GenerationChatViewModelTests
 
         await context.Gallery.DeleteOrCancelCommand.ExecuteAsync(context.Gallery.Items.Single(card => card.Id == batch.Runs[0].Id));
 
-        reply.Images.Should().ContainSingle().Which.Id.Should().Be(batch.Runs[1].Id);
+        secondReply.Images.Should().ContainSingle().Which.Id.Should().Be(batch.Runs[1].Id);
         context.Chat.CanReturnToSource.Should().Be(groupOpen);
 
         if (!groupOpen)
@@ -332,13 +319,13 @@ public sealed partial class GenerationChatViewModelTests
         await context.Chat.OpenCommand.ExecuteAsync(context.Gallery.Items.Single(card => card.Id == sourceId));
 
         await context.Chat.OpenGroupCommand.ExecuteAsync(context.Chat.Messages[^1].Groups.Single());
-        GenerationChatImageViewModel image = context.Chat.Messages[^1].Images.Single();
-        await AtomicArt.Tests.Common.AsyncTestWaiter.WaitForConditionAsync(() => image.CanChoose, CancellationToken.None);
+        GenerationChatMessageViewModel reply = context.Chat.Messages[^1].Responses.Single();
+        await AtomicArt.Tests.Common.AsyncTestWaiter.WaitForConditionAsync(() => reply.CanChooseVariant, CancellationToken.None);
 
         context.Chat.Messages[0].Text.Should().Be("Original context");
         context.Chat.Messages.Should().OnlyContain(message => !message.CanEdit);
         context.Chat.RepeatPrompt.Should().Be("Frozen request");
-        image.Reference.Should().Be(result.Image);
+        reply.Images.Single().Reference.Should().Be(result.Image);
         context.Chat.CanReturnToSource.Should().BeTrue();
         GenerationChatBatch repeated = await GenerationChatViewModelTests.SubmitParallelAsync(context.Chat);
         repeated.History.Messages.Select(message => message.Text).Should().Equal("Original context", "Original answer");

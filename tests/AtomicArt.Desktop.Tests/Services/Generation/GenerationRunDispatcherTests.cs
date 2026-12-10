@@ -24,8 +24,10 @@ public sealed class GenerationRunDispatcherTests
     private static readonly DateTime RequestedAtUtc = new(2026, 7, 4, 12, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime CreatedAtUtc = new(2026, 7, 4, 12, 0, 1, DateTimeKind.Utc);
 
-    [Fact]
-    public async Task EnqueueAsync_WithFailureReply_PublishesItBeforeCompletingTheChatRun()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EnqueueAsync_WithFailureReply_PublishesItBeforeCompletingTheChatRun(bool continuation)
     {
         GenerationChatResult reply = new("The image generator rejected the request.", null);
         GenerationAttemptException failure = new("Image generation failed.", GenerationClientFailureCodes.CodexNoImage, false)
@@ -37,7 +39,10 @@ public sealed class GenerationRunDispatcherTests
             It.IsAny<int>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ThrowsAsync(failure);
         RunTestContext context = GenerationRunDispatcherTests.CreateRunContext(api.Object);
         using GenerationRunDispatcher dispatcher = context.Dispatcher;
-        GenerationChatRun run = new();
+        GenerationChatRun run = new()
+        {
+            ConversationId = continuation ? Guid.Parse("11111111-1111-1111-1111-111111111111") : null
+        };
         GenerationRunRequest request = GenerationRunDispatcherTests.CreateRunRequest() with { ChatRun = run };
 
         await dispatcher.EnqueueAsync(request, CancellationToken.None);
@@ -45,7 +50,7 @@ public sealed class GenerationRunDispatcherTests
 
         GenerationLifecycleEvent published = context.LifecycleEventHub.PublishedEvents
             .Single(item => item.Status == GenerationLifecycleStatus.Failed);
-        published.ChatResult.Should().BeSameAs(reply);
+        published.ChatResult.Should().BeEquivalentTo(reply.WithIdentity(run.Id, run.ConversationId));
         published.ChatRun.Should().BeSameAs(run);
         published.FailureCode.Should().Be(GenerationClientFailureCodes.CodexNoImage);
         run.Completion.IsCompleted.Should().BeFalse();

@@ -25,7 +25,7 @@ public sealed partial class GenerationChatViewModel : AsyncOperationViewModel, I
     public double TextSize => _textSizes.CurrentTextSize;
     public GenerationChatBranchMapViewModel BranchMap { get; }
     public bool CanReturnToSource => _active?.Group is { } group
-        && _gallery?.Items.Any(card => card.Id == group.SourceCardId) == true;
+        && _gallery?.Items.Any(card => GenerationChatIdentity.GetConversationId(card) == group.SourceCardId) == true;
 
     private static readonly ReadOnlyObservableCollection<GenerationChatMessageViewModel> EmptyMessages =
         new(new ObservableCollection<GenerationChatMessageViewModel>());
@@ -157,7 +157,7 @@ public sealed partial class GenerationChatViewModel : AsyncOperationViewModel, I
 
         GenerationChatSessionViewModel? original = null;
 
-        if (!session.IsGroup && session.Source is { } source)
+        if (!session.IsGroup && (parameters.GenerationCount > 1 || BranchMap.IsComposerOpen) && session.Source is { } source)
         {
             original = session;
             session = _createSession();
@@ -321,17 +321,17 @@ public sealed partial class GenerationChatViewModel : AsyncOperationViewModel, I
     }
 
     [RelayCommand(CanExecute = nameof(CanChooseVariant))]
-    private async Task ChooseVariantAsync(GenerationChatImageViewModel? image, CancellationToken ct)
+    private async Task ChooseVariantAsync(GenerationChatMessageViewModel? reply, CancellationToken ct)
     {
-        if (image is not null && _active?.GetVariantCard(image) is { } card)
+        if (reply is not null && _active?.GetVariantCard(reply) is { } card)
         {
             await OpenAsync(card, ct);
         }
     }
 
-    private bool CanChooseVariant(GenerationChatImageViewModel? image)
+    private bool CanChooseVariant(GenerationChatMessageViewModel? reply)
     {
-        return !IsLoading && image is { CanChoose: true } && _active?.GetVariantCard(image) is not null;
+        return !IsLoading && reply is { CanChooseVariant: true } && _active?.GetVariantCard(reply) is not null;
     }
 
     private async Task OpenSessionAsync(GenerationItemViewModel item, GenerationPanelPreset? preset,
@@ -344,7 +344,11 @@ public sealed partial class GenerationChatViewModel : AsyncOperationViewModel, I
             return;
         }
 
-        if (!_sessions.TryGetValue(item.Id, out GenerationChatSessionViewModel? session))
+        Guid conversationId = GenerationChatIdentity.GetConversationId(item);
+        item = _gallery.Items.Where(card => GenerationChatIdentity.GetConversationId(card) == conversationId)
+            .OrderByDescending(card => card.CreatedAtUtc).First();
+
+        if (!_sessions.TryGetValue(conversationId, out GenerationChatSessionViewModel? session))
         {
             session = _createSession();
             session.Connect(_gallery, _panel);
@@ -359,7 +363,7 @@ public sealed partial class GenerationChatViewModel : AsyncOperationViewModel, I
                     return;
                 }
 
-                _sessions.Add(item.Id, session);
+                _sessions.Add(conversationId, session);
             }
             catch (Exception)
             {
@@ -504,7 +508,7 @@ public sealed partial class GenerationChatViewModel : AsyncOperationViewModel, I
 
             if (!IsLoading && _active is { IsGroup: true, HasGroupVariants: false })
             {
-                if (_gallery?.Items.FirstOrDefault(card => card.Id == _active.Group?.SourceCardId) is { } source)
+                if (_gallery?.Items.FirstOrDefault(card => GenerationChatIdentity.GetConversationId(card) == _active.Group?.SourceCardId) is { } source)
                 {
                     NavigateInBackgroundCommand.Execute(source);
                 }
@@ -530,12 +534,6 @@ public sealed partial class GenerationChatViewModel : AsyncOperationViewModel, I
 
         OnPropertyChanged(nameof(CanReturnToSource));
         ReturnToSourceCommand.NotifyCanExecuteChanged();
-
-        if (!IsLoading && _active?.AutoContinueImage is { } image && _active.GetVariantCard(image) is { } card
-            && NavigateInBackgroundCommand.CanExecute(card))
-        {
-            NavigateInBackgroundCommand.Execute(card);
-        }
     }
 
     private void OnTextSizeChanged(object? sender, EventArgs e)
@@ -545,8 +543,10 @@ public sealed partial class GenerationChatViewModel : AsyncOperationViewModel, I
 
     private void OnGalleryItemsChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
+        HashSet<Guid> conversations = (_gallery?.Items ?? Enumerable.Empty<GenerationItemViewModel>())
+            .Select(GenerationChatIdentity.GetConversationId).ToHashSet();
         KeyValuePair<Guid, GenerationChatSessionViewModel>[] removed = _sessions
-            .Where(pair => pair.Value.Source is not { } source || _gallery?.Items.Contains(source) != true).ToArray();
+            .Where(pair => !conversations.Contains(pair.Key)).ToArray();
 
         foreach (KeyValuePair<Guid, GenerationChatSessionViewModel> entry in removed)
         {

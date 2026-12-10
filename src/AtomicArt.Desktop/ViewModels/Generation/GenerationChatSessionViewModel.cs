@@ -19,7 +19,7 @@ internal sealed partial class GenerationChatSessionViewModel : AsyncOperationVie
     public bool HasChat => _source is not null;
     public bool IsBusy => _isSubmitting
         || _messages.Any(message => message.HasPendingResults)
-        || _variantReply?.Images.Any(image => image.CanChoose) == true;
+        || VariantReplies.Any(reply => reply.CanChooseVariant);
 
     internal GenerationItemViewModel? Source => _source;
     internal bool CanSubmit => !_isSubmitting && (_pendingSourceImage is null);
@@ -27,7 +27,9 @@ internal sealed partial class GenerationChatSessionViewModel : AsyncOperationVie
     internal string? RepeatPrompt => RepeatBatch?.Generation.UserMessage.Text;
 
     private ConversationBatch? RepeatBatch => _repeatInFlight ?? (_conversationBatches.LastOrDefault() is { } batch
-        && (IsGroup || object.ReferenceEquals(batch.Reply, _variantReply) || batch.Reply.HasPendingResults) ? batch : null);
+        && (IsGroup || batch.Replies.Values.Any(reply => reply.HasPendingResults)) ? batch : null);
+    private IEnumerable<GenerationChatMessageViewModel> VariantReplies => _conversationBatches
+        .SelectMany(batch => batch.Replies.Values).Where(reply => reply.IsVariantChoice);
 
     private readonly GenerationChatMediaService _media;
     private readonly IGenerationReferenceStore _references;
@@ -42,7 +44,6 @@ internal sealed partial class GenerationChatSessionViewModel : AsyncOperationVie
     private GalleryViewModel? _gallery;
     private IGenerationPanelPresetTarget? _panel;
     private GenerationItemViewModel? _source;
-    private GenerationChatMessageViewModel? _variantReply;
     private Guid? _pendingSourceImage;
     private int _sourceMessageCount;
     private bool _isSubmitting;
@@ -163,11 +164,11 @@ internal sealed partial class GenerationChatSessionViewModel : AsyncOperationVie
         return OpenConversationAsync(item, preset, ct);
     }
 
-    internal GenerationItemViewModel? GetVariantCard(GenerationChatImageViewModel image)
+    internal GenerationItemViewModel? GetVariantCard(GenerationChatMessageViewModel reply)
     {
-        ArgumentNullException.ThrowIfNull(image);
+        ArgumentNullException.ThrowIfNull(reply);
 
-        return image.CanChoose && _variantReply?.Images.Contains(image) == true ? FindVariantCard(image) : null;
+        return reply.CanChooseVariant && VariantReplies.Contains(reply) ? FindVariantCard(reply) : null;
     }
 
     private async Task SubmitCoreAsync(NanoBanana2GenerationParameters parameters,
@@ -210,7 +211,12 @@ internal sealed partial class GenerationChatSessionViewModel : AsyncOperationVie
             }
 
             GenerationChatRun[] runs = Enumerable.Range(0, parameters.GenerationCount)
-                .Select(_ => new GenerationChatRun { Ordinal = _nextVariantOrdinal++ }).ToArray();
+                .Select(_ => new GenerationChatRun
+                {
+                    Ordinal = _nextVariantOrdinal++,
+                    ConversationId = !IsGroup && _source is { } source
+                        ? GenerationChatIdentity.GetConversationId(source) : null
+                }).ToArray();
             GenerationChatBatch batch = new(history, user, runs, CreateGroup(history, user));
 
             if (version == _sessionVersion)
@@ -315,7 +321,6 @@ internal sealed partial class GenerationChatSessionViewModel : AsyncOperationVie
         }
 
         _source = null;
-        _variantReply = null;
         _sourceMessageCount = 0;
         _messages.Clear();
         _conversationBatches.Clear();
@@ -323,30 +328,38 @@ internal sealed partial class GenerationChatSessionViewModel : AsyncOperationVie
 
     private void AppendTurn(GenerationChatBatch batch, long version)
     {
-        _autoContinueSingle &= batch.Runs.Count == 1;
         GenerationChatMessageViewModel user = CreateMessage(batch.UserMessage);
         user.IsTurnPending = true;
         user.AnimateInsertion = true;
-        GenerationChatMessageViewModel reply = CreateMessage(
-            new GenerationChatMessage(true, string.Empty, batch.UserMessage.CreatedAtUtc, Array.Empty<GenerationReference>()));
-        reply.AnimateInsertion = true;
+        user.IsVariantChoice = IsGroup || batch.Runs.Count > 1;
+        Dictionary<Guid, GenerationChatMessageViewModel> replies = [];
+        _messages.Add(user);
+        GenerationChatMessageViewModel? groupedReply = user.IsVariantChoice ? CreateReply(batch.UserMessage.CreatedAtUtc) : null;
+
+        if (groupedReply is not null)
+        {
+            groupedReply.IsVariantChoice = true;
+            _messages.Add(groupedReply);
+        }
 
         foreach (GenerationChatRun run in batch.Runs)
         {
-            reply.AddPendingImage(run.Id);
+            GenerationChatMessageViewModel reply = CreatePendingReply(run, batch.UserMessage.CreatedAtUtc);
+            replies.Add(run.Id, reply);
+
+            if (groupedReply is not null)
+            {
+                reply.AnimateInsertion = false;
+                groupedReply.AddResponse(reply);
+            }
+            else
+            {
+                _messages.Add(reply);
+            }
         }
 
-        _conversationBatches.Add(new ConversationBatch(batch, user, reply));
-
-        if (IsGroup || batch.Runs.Count > 1)
-        {
-            _variantReply = reply;
-            reply.IsVariantChoice = true;
-            user.IsVariantChoice = true;
-        }
-
-        _messages.Add(user);
-        _messages.Add(reply);
+        GenerationChatMessageViewModel displayedReply = groupedReply ?? replies.Values.Single();
+        _conversationBatches.Add(new ConversationBatch(batch, user, replies, displayedReply));
         LockGroupMessages();
         RefreshGroupCards();
         UpdateDateLabels();
@@ -354,31 +367,66 @@ internal sealed partial class GenerationChatSessionViewModel : AsyncOperationVie
 
         foreach (GenerationChatRun run in batch.Runs)
         {
-            _ = WatchResultAsync(user, reply, run, version);
+            _ = WatchResultAsync(user, replies[run.Id], run, version);
         }
     }
 
     private void AppendVariants(ConversationBatch previous, GenerationChatBatch batch, long version)
     {
-        _autoContinueSingle = false;
         int index = _conversationBatches.IndexOf(previous);
         GenerationChatBatch combined = previous.Generation with
         {
             Runs = previous.Generation.Runs.Concat(batch.Runs).ToArray()
         };
-        _conversationBatches[index] = previous with { Generation = combined };
-        _variantReply = previous.Reply;
+        GenerationChatMessageViewModel displayedReply = previous.Reply;
+
+        if (!displayedReply.HasResponses)
+        {
+            displayedReply = CreateReply(batch.UserMessage.CreatedAtUtc);
+            displayedReply.IsVariantChoice = true;
+
+            foreach (GenerationChatMessageViewModel existing in previous.Replies.Values)
+            {
+                displayedReply.AddResponse(existing);
+            }
+
+            _messages[_messages.IndexOf(previous.Reply)] = displayedReply;
+        }
+
+        _conversationBatches[index] = previous with { Generation = combined, Reply = displayedReply };
         previous.User.IsTurnPending = true;
         previous.User.IsVariantChoice = true;
-        previous.Reply.IsVariantChoice = true;
 
         foreach (GenerationChatRun run in batch.Runs)
         {
-            previous.Reply.AddPendingImage(run.Id);
-            _ = WatchResultAsync(previous.User, previous.Reply, run, version);
+            GenerationChatMessageViewModel reply = CreatePendingReply(run, batch.UserMessage.CreatedAtUtc);
+            reply.AnimateInsertion = false;
+            previous.Replies.Add(run.Id, reply);
+            displayedReply.AddResponse(reply);
+            _ = WatchResultAsync(previous.User, reply, run, version);
         }
 
+        UpdateDateLabels();
         NotifyRepeatState();
+    }
+
+    private GenerationChatMessageViewModel CreatePendingReply(GenerationChatRun run, DateTime createdAtUtc)
+    {
+        GenerationChatMessageViewModel reply = CreateReply(createdAtUtc);
+        reply.ResponseId = run.Id;
+        reply.IsVariantChoice = IsGroup;
+        reply.AddPendingImage(run.Id);
+
+        return reply;
+    }
+
+    private GenerationChatMessageViewModel CreateReply(DateTime createdAtUtc)
+    {
+        GenerationChatMessageViewModel reply = CreateMessage(
+            new GenerationChatMessage(true, string.Empty, createdAtUtc, Array.Empty<GenerationReference>()));
+        reply.AnimateInsertion = true;
+
+        return reply;
     }
 
     private void NotifyRepeatState()
@@ -402,33 +450,35 @@ internal sealed partial class GenerationChatSessionViewModel : AsyncOperationVie
             return;
         }
 
-        GenerationItemViewModel? completed = _gallery?.Items.FirstOrDefault(card => card.Id == run.Id || card.CorrelationId == run.Id);
-        reply.CompleteImage(run.Id, result, completed?.Id);
-        user.IsTurnPending = reply.HasPendingResults;
+        GenerationItemViewModel? completed = FindVariantCard(reply);
+        reply.CompleteImage(run.Id, result, completed is null ? null : GenerationChatIdentity.GetConversationId(completed));
+        ConversationBatch? batch = _conversationBatches.FirstOrDefault(candidate => ReferenceEquals(candidate.User, user));
+        user.IsTurnPending = batch?.Replies.Values.Any(candidate => candidate.HasPendingResults) == true;
+
+        if (!IsGroup && completed is not null)
+        {
+            _source = completed;
+        }
+
         RefreshVariantChoices();
     }
 
-    private GenerationItemViewModel? FindVariantCard(GenerationChatImageViewModel image)
+    private GenerationItemViewModel? FindVariantCard(GenerationChatMessageViewModel reply)
     {
         return _gallery?.Items.FirstOrDefault(card =>
-            (card.Id == image.Id || card.CorrelationId == image.Id) && card.IsGenerated && card.ChatResult?.Image == image.Reference);
+            GenerationChatIdentity.GetResponseId(card) == reply.ResponseId && !card.IsGenerating);
     }
 
     private void RefreshVariantChoices()
     {
-        if (_variantReply is { } reply)
+        foreach (GenerationChatMessageViewModel reply in VariantReplies)
         {
-            foreach (GenerationChatImageViewModel image in reply.Images)
-            {
-                image.CanChoose = image is { IsPending: false, IsFailed: false }
-                    && FindVariantCard(image) is not null;
-            }
+            reply.CanChooseVariant = !reply.HasPendingResults && FindVariantCard(reply) is { IsGenerated: true };
         }
 
         OnPropertyChanged(nameof(IsBusy));
         OnPropertyChanged(nameof(CanSubmit));
         NotifyRepeatState();
-        OnPropertyChanged(nameof(AutoContinueImage));
     }
 
     private void CompleteSource(GenerationItemViewModel item)
@@ -514,13 +564,17 @@ internal sealed partial class GenerationChatSessionViewModel : AsyncOperationVie
         {
             GenerationChatMessage[] messages = _messages.Take(_sourceMessageCount).Select(item => item.Snapshot()).ToArray();
             messages[index] = snapshot;
-            await WriteHistoriesAsync(new (GenerationItemViewModel Card, GenerationChatHistory History)[] { (source, new GenerationChatHistory(messages, includesCardTurn: true)) }, ct);
+            GenerationChatHistory edited = new(messages, includesCardTurn: true);
+            Guid responseId = GenerationChatIdentity.GetResponseId(source);
+            await WriteHistoriesAsync((_gallery?.Items ?? Enumerable.Empty<GenerationItemViewModel>())
+                .Where(card => GenerationChatIdentity.GetResponseId(card) == responseId)
+                .Select(card => (card, edited)).ToArray(), ct);
 
             return;
         }
 
         ConversationBatch batch = _conversationBatches.Single(candidate =>
-                    object.ReferenceEquals(candidate.User, message) || object.ReferenceEquals(candidate.Reply, message));
+                    object.ReferenceEquals(candidate.User, message) || candidate.Replies.ContainsValue(message));
 
         if (_gallery is null)
         {
@@ -528,15 +582,11 @@ internal sealed partial class GenerationChatSessionViewModel : AsyncOperationVie
         }
 
         List<(GenerationItemViewModel, GenerationChatHistory)> updates = [];
-        HashSet<GenerationReference> variants = batch.Generation.Runs
-            .Where(run => run.Completion.IsCompletedSuccessfully)
-            .SelectMany(run => run.Completion.Result?.GetImages() ?? Array.Empty<GenerationReference>())
-            .ToHashSet();
+        HashSet<Guid> runIds = batch.Generation.Runs
+            .Where(run => !snapshot.IsAssistant || run.Id == message.ResponseId).Select(run => run.Id).ToHashSet();
 
-        HashSet<Guid> runIds = batch.Generation.Runs.SelectMany(run => run.GetResultCardIds()).ToHashSet();
-
-        foreach (GenerationItemViewModel item in _gallery.Items.Where(card => runIds.Contains(card.Id)
-            || (card.CorrelationId is Guid correlationId && runIds.Contains(correlationId))).ToArray())
+        foreach (GenerationItemViewModel item in _gallery.Items.Where(card =>
+            runIds.Contains(GenerationChatIdentity.GetResponseId(card))).ToArray())
         {
             if (item.IsGenerating)
             {
@@ -548,13 +598,7 @@ internal sealed partial class GenerationChatSessionViewModel : AsyncOperationVie
             messages[snapshot.IsAssistant ? ^1 : ^2] = snapshot.IsAssistant
                 ? snapshot with
                 {
-                    SourceCardId = item.Id,
-                    ImageGeneration = batch.Generation.Runs.Count > 1 ? item.ChatResult?.ImageGeneration : snapshot.ImageGeneration,
-                    ToolEvents = batch.Generation.Runs.Count > 1 ? item.ChatResult?.ToolEvents : snapshot.ToolEvents,
-                    Skill = batch.Generation.Runs.Count > 1 ? item.ChatResult?.Skill : snapshot.Skill,
-                    Images = batch.Generation.Runs.Count > 1
-                        ? snapshot.Images.Where(image => (item.ChatResult?.GetImages().Contains(image) ?? false) || !variants.Contains(image)).ToArray()
-                        : snapshot.Images
+                    SourceCardId = GenerationChatIdentity.GetConversationId(item)
                 }
                 : snapshot;
             updates.Add((item, new GenerationChatHistory(messages, includesCardTurn: true)));
@@ -643,14 +687,21 @@ internal sealed partial class GenerationChatSessionViewModel : AsyncOperationVie
         }
         else if (_source is not null && _gallery?.Items.Contains(_source) == false)
         {
-            Detach();
+            _source = _gallery.Items.FirstOrDefault(card => GenerationChatIdentity.GetConversationId(card)
+                == GenerationChatIdentity.GetConversationId(_source));
+
+            if (_source is null)
+            {
+                Detach();
+            }
         }
-        else if (_variantReply is not null)
+        else if (VariantReplies.Any())
         {
             RefreshVariantChoices();
         }
     }
 
     private sealed record ConversationBatch(
-        GenerationChatBatch Generation, GenerationChatMessageViewModel User, GenerationChatMessageViewModel Reply);
+        GenerationChatBatch Generation, GenerationChatMessageViewModel User,
+        Dictionary<Guid, GenerationChatMessageViewModel> Replies, GenerationChatMessageViewModel Reply);
 }

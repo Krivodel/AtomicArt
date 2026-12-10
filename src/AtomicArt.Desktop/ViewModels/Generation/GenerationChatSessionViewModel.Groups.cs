@@ -10,20 +10,17 @@ internal sealed partial class GenerationChatSessionViewModel
     internal Guid? GroupId { get; private set; }
     internal GenerationChatGroup? Group => _group;
     internal bool IsGroup => GroupId is not null;
-    internal GenerationChatImageViewModel? AutoContinueImage => IsGroup && _autoContinueSingle && !_isSubmitting
-        && _variantReply?.Images.Count == 1 && _variantReply.Images[0].CanChoose ? _variantReply.Images[0] : null;
-    internal bool HasGroupVariants => _variantReply?.Images.Count > 0;
+    internal int VariantCount => VariantReplies.Count();
+    internal bool HasGroupVariants => VariantCount > 0;
 
     private readonly Dictionary<Guid, GenerationItemViewModel> _groupCards = [];
     private GenerationChatGroup? _group;
-    private bool _autoContinueSingle;
     private bool _restoredGroup;
     private int _nextVariantOrdinal;
 
     internal void BeginGroup()
     {
         GroupId = Guid.NewGuid();
-        _autoContinueSingle = true;
     }
 
     internal async Task OpenGroupAsync(GenerationChatGroup group, GenerationItemViewModel representative, CancellationToken ct)
@@ -39,7 +36,8 @@ internal sealed partial class GenerationChatSessionViewModel
         GroupId = group.Id;
         _group = group with { Context = context };
         _restoredGroup = true;
-        _source = _gallery.Items.FirstOrDefault(card => card.Id == group.SourceCardId) ?? representative;
+        _source = _gallery.Items.FirstOrDefault(card => GenerationChatIdentity.GetConversationId(card) == group.SourceCardId)
+            ?? representative;
         GenerationChatHistory history = new(context.Messages.SkipLast(1).ToArray());
 
         foreach (GenerationChatMessage message in history.Messages)
@@ -50,9 +48,10 @@ internal sealed partial class GenerationChatSessionViewModel
         _sourceMessageCount = _messages.Count;
         GenerationChatRun[] runs = _gallery.Items.Where(card => card.ChatGroup?.Id == group.Id)
             .OrderBy(card => card.ChatGroup?.VariantOrdinal)
-            .Select(card => new GenerationChatRun(card.CorrelationId ?? card.Id)
+            .GroupBy(GenerationChatIdentity.GetResponseId)
+            .Select(cards => new GenerationChatRun(cards.Key)
             {
-                Ordinal = card.ChatGroup?.VariantOrdinal ?? 0
+                Ordinal = cards.First().ChatGroup?.VariantOrdinal ?? 0
             }).ToArray();
         _nextVariantOrdinal = runs.Length == 0 ? 0 : runs.Max(run => run.Ordinal) + 1;
         AppendTurn(new GenerationChatBatch(history, context.Messages[^1], runs, _group), _sessionVersion);
@@ -65,7 +64,7 @@ internal sealed partial class GenerationChatSessionViewModel
         if (_group is null && GroupId is Guid id && _source is { } source)
         {
             GenerationChatHistory context = new(history.Messages.Append(user).ToArray());
-            _group = new GenerationChatGroup(id, source.Id, context.Id, context.ReferenceHashes)
+            _group = new GenerationChatGroup(id, GenerationChatIdentity.GetConversationId(source), context.Id, context.ReferenceHashes)
             {
                 Context = context,
                 CreatedAtUtc = user.CreatedAtUtc,
@@ -100,7 +99,7 @@ internal sealed partial class GenerationChatSessionViewModel
 
     private void RefreshGroupCards()
     {
-        if (_group is null || _gallery is null || _variantReply is null)
+        if (_group is null || _gallery is null)
         {
             return;
         }
@@ -109,29 +108,44 @@ internal sealed partial class GenerationChatSessionViewModel
 
         foreach (GenerationChatRun run in runs)
         {
-            GenerationItemViewModel? card = _gallery.Items.FirstOrDefault(item => item.Id == run.Id || item.CorrelationId == run.Id);
+            GenerationItemViewModel? card = _gallery.Items.FirstOrDefault(item => GenerationChatIdentity.GetResponseId(item) == run.Id);
 
             if (card is not null)
             {
-                if (_groupCards.TryAdd(run.Id, card))
+                if (!_groupCards.TryGetValue(run.Id, out GenerationItemViewModel? previous) || !ReferenceEquals(previous, card))
                 {
+                    if (previous is not null)
+                    {
+                        previous.PropertyChanged -= OnGroupCardChanged;
+                    }
+
+                    _groupCards[run.Id] = card;
                     card.PropertyChanged += OnGroupCardChanged;
                 }
 
                 if (_restoredGroup && !card.IsGenerating)
                 {
-                    run.Complete(card.ChatResult is { } result ? result with { Images = null } : null);
+                    run.Complete(card.ChatResult);
                 }
             }
             else if (_groupCards.Remove(run.Id, out GenerationItemViewModel? removed))
             {
                 removed.PropertyChanged -= OnGroupCardChanged;
-                _variantReply.RemoveVariant(run.Id);
+
+                foreach (ConversationBatch batch in _conversationBatches)
+                {
+                    if (batch.Replies.Remove(run.Id, out GenerationChatMessageViewModel? reply))
+                    {
+                        batch.Reply.RemoveResponse(reply);
+                    }
+                }
+
                 run.Complete(null);
             }
         }
 
         OnPropertyChanged(nameof(HasGroupVariants));
+        OnPropertyChanged(nameof(VariantCount));
     }
 
     private void OnGroupCardChanged(object? sender, PropertyChangedEventArgs e)
@@ -143,9 +157,9 @@ internal sealed partial class GenerationChatSessionViewModel
         }
         else if (e.PropertyName == nameof(GenerationItemViewModel.TextReplyPreview)
             && sender is GenerationItemViewModel { TextReplyPreview: { } text } card
-            && _variantReply?.Images.FirstOrDefault(image => image.Id == card.Id) is { TextReply: not null } variant)
+            && VariantReplies.FirstOrDefault(reply => reply.ResponseId == GenerationChatIdentity.GetResponseId(card)) is { } variant)
         {
-            variant.TextReply = text;
+            variant.Text = text;
         }
     }
 }

@@ -207,7 +207,7 @@ public sealed class GalleryLifecycleViewStateController : IGalleryLifecycleViewS
 
                 if (sharedHistory is not null)
                 {
-                    placeholders[index].ReplaceChatHistory(sharedHistory.ForCard(itemUpdate.Item.Id));
+                    placeholders[index].ReplaceChatHistory(sharedHistory);
                 }
             }
 

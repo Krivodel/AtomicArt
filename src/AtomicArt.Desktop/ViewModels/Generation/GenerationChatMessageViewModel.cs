@@ -23,24 +23,28 @@ public sealed partial class GenerationChatMessageViewModel : AsyncOperationViewM
     public string TimeText => CreatedAtUtc.ToLocalTime().ToString("t", CultureInfo.CurrentCulture);
     public ReadOnlyObservableCollection<AttachedImageViewModel> AttachedImages { get; }
     public ReadOnlyObservableCollection<GenerationChatImageViewModel> Images { get; }
+    public ReadOnlyObservableCollection<GenerationChatMessageViewModel> Responses { get; }
+    public bool HasResponses => _responses.Count > 0;
     public GenerationChatImageSet ImageSet { get; private set; } = new GenerationChatImageSet(Array.Empty<GenerationChatImageViewModel>());
     public bool HasReferenceThumbnails => !IsAssistant && _attachments.Count != 0;
     public bool ShowsReferenceStrip => IsEditing || HasReferenceThumbnails;
-    public bool ShowsText => IsEditing || !string.IsNullOrEmpty(Text);
+    public bool ShowsText => !HasResponses && (IsEditing || !string.IsNullOrEmpty(Text));
+    public bool ShowsPreviewText => ShowsText && !_images.Any(image => image.Reference is not null);
     public bool ShowsAttachmentActions => IsEditing;
     public bool ShowsAttachmentStrip => !IsAssistant;
     public string AttachmentCounterText => _formatter.FormatAttachmentCounterText(
         _images.Count, LocalCodexImageModel.Option.MaxAttachedImages);
-    public bool HasPendingResults => _images.Any(image => image.IsPending);
+    public bool HasPendingResults => _images.Any(image => image.IsPending) || _responses.Any(response => response.HasPendingResults);
     public bool CanEdit => !IsTurnPending && !HasPendingResults && !IsVariantChoice;
     public IReadOnlyList<GenerationChatGroupViewModel> Groups { get; private set; } = Array.Empty<GenerationChatGroupViewModel>();
     public bool HasGroups => Groups.Count > 0;
+    public Guid? ResponseId { get; internal set; }
     public int AttachmentInputByteLimit => _media.MaxInputImageBytes;
     public bool IsAttachmentLimitReached => !HasAvailableImageSlots;
     public bool HasDateLabel => !string.IsNullOrWhiteSpace(DateLabel);
     public string DisplayText
     {
-        get => IsEditing ? EditText : Text;
+        get => HasResponses ? string.Empty : IsEditing ? EditText : Text;
         set
         {
             if (IsEditing)
@@ -63,11 +67,15 @@ public sealed partial class GenerationChatMessageViewModel : AsyncOperationViewM
     private readonly Func<GenerationChatMessageViewModel, GenerationChatMessage, CancellationToken, Task> _save;
     private readonly ObservableCollection<AttachedImageViewModel> _attachments = [];
     private readonly ObservableCollection<GenerationChatImageViewModel> _images = [];
+    private readonly ObservableCollection<GenerationChatMessageViewModel> _responses = [];
     private readonly List<GenerationChatImageViewModel> _originalImages = [];
     private readonly Dictionary<AttachedImageViewModel, GenerationChatImageViewModel> _referenceSlots = [];
     private GenerationChatMessage _message;
     [ObservableProperty]
+    private bool _canChooseVariant;
+    [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowsText))]
+    [NotifyPropertyChangedFor(nameof(ShowsPreviewText))]
     [NotifyPropertyChangedFor(nameof(DisplayText))]
     private string _text;
     [ObservableProperty]
@@ -78,6 +86,7 @@ public sealed partial class GenerationChatMessageViewModel : AsyncOperationViewM
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(DisplayText))]
     [NotifyPropertyChangedFor(nameof(ShowsText))]
+    [NotifyPropertyChangedFor(nameof(ShowsPreviewText))]
     [NotifyPropertyChangedFor(nameof(ShowsReferenceStrip))]
     [NotifyPropertyChangedFor(nameof(ShowsAttachmentActions))]
     [NotifyPropertyChangedFor(nameof(RemoveAttachment))]
@@ -123,6 +132,7 @@ public sealed partial class GenerationChatMessageViewModel : AsyncOperationViewM
         _save = save ?? throw new ArgumentNullException(nameof(save));
         AttachedImages = new ReadOnlyObservableCollection<AttachedImageViewModel>(_attachments);
         Images = new ReadOnlyObservableCollection<GenerationChatImageViewModel>(_images);
+        Responses = new ReadOnlyObservableCollection<GenerationChatMessageViewModel>(_responses);
 
         foreach (GenerationReference reference in message.Images)
         {
@@ -148,6 +158,12 @@ public sealed partial class GenerationChatMessageViewModel : AsyncOperationViewM
         CopyCommand.Cancel();
         SaveCommand.Cancel();
 
+        foreach (GenerationChatMessageViewModel response in _responses)
+        {
+            response.PropertyChanged -= OnResponseChanged;
+            response.Dispose();
+        }
+
         if (IsEditing && !SaveCommand.IsRunning)
         {
             FinishEdit();
@@ -164,17 +180,6 @@ public sealed partial class GenerationChatMessageViewModel : AsyncOperationViewM
         RefreshImages();
     }
 
-    internal void RemoveVariant(Guid id)
-    {
-        GenerationChatImageViewModel? image = _images.FirstOrDefault(candidate => candidate.Id == id);
-
-        if (image is not null)
-        {
-            _images.Remove(image);
-            RefreshImages();
-        }
-    }
-
     internal void SetGroups(IReadOnlyList<GenerationChatGroupViewModel> groups)
     {
         Groups = groups;
@@ -187,22 +192,25 @@ public sealed partial class GenerationChatMessageViewModel : AsyncOperationViewM
         GenerationChatImageViewModel slot = _images.Single(image => image.Id == id);
         bool hadSuccessfulImage = _images.Any(image => image.Reference is not null);
         IReadOnlyList<GenerationReference> references = result?.GetImages() ?? Array.Empty<GenerationReference>();
-        slot.Complete(references.FirstOrDefault(), result is { IsTextReply: true } ? result.Text : null);
-        int insertionIndex = _images.IndexOf(slot) + 1;
-
-        for (int index = 1; index < references.Count; index++)
+        if (result is not { IsTextReply: true })
         {
-            GenerationChatImageViewModel additional = new(GenerationImageIdentity.Create(id, index));
-            additional.Complete(references[index]);
-            _images.Insert(insertionIndex++, additional);
+            slot.Complete(references.FirstOrDefault());
+            int insertionIndex = _images.IndexOf(slot) + 1;
+
+            for (int index = 1; index < references.Count; index++)
+            {
+                GenerationChatImageViewModel additional = new(GenerationImageIdentity.Create(id, index));
+                additional.Complete(references[index]);
+                _images.Insert(insertionIndex++, additional);
+            }
         }
 
-        if (!IsVariantChoice && sourceCardId is not null)
+        if (sourceCardId is not null)
         {
             _message = _message with { SourceCardId = sourceCardId };
         }
 
-        if (result is not null && !hadSuccessfulImage && !IsVariantChoice)
+        if (result is not null && !hadSuccessfulImage)
         {
             _message = _message with { ToolEvents = result.ToolEvents };
         }
@@ -214,11 +222,8 @@ public sealed partial class GenerationChatMessageViewModel : AsyncOperationViewM
 
         if (result is { IsTextReply: true })
         {
-            if (!IsVariantChoice)
-            {
-                Text = result.Text;
-                _images.Remove(slot);
-            }
+            Text = result.Text;
+            _images.Remove(slot);
         }
         else if (result is not null && !hadSuccessfulImage
             && (references.Count > 0 || string.IsNullOrWhiteSpace(Text)))
@@ -232,7 +237,34 @@ public sealed partial class GenerationChatMessageViewModel : AsyncOperationViewM
 
     internal GenerationChatMessage Snapshot()
     {
+        if (HasResponses)
+        {
+            return _message with
+            {
+                Text = Text,
+                Images = _responses.SelectMany(response => response.Snapshot().Images).ToArray()
+            };
+        }
+
         return CreateMessage(Text, IsEditing ? _originalImages : _images);
+    }
+
+    internal void AddResponse(GenerationChatMessageViewModel response)
+    {
+        ArgumentNullException.ThrowIfNull(response);
+        response.PropertyChanged += OnResponseChanged;
+        _responses.Add(response);
+        RefreshResponses();
+    }
+
+    internal void RemoveResponse(GenerationChatMessageViewModel response)
+    {
+        if (_responses.Remove(response))
+        {
+            response.PropertyChanged -= OnResponseChanged;
+            response.Dispose();
+            RefreshResponses();
+        }
     }
 
     internal void UpdateDateLabel(string? label)
@@ -311,6 +343,9 @@ public sealed partial class GenerationChatMessageViewModel : AsyncOperationViewM
         }
 
         OnPropertyChanged(nameof(HasReferenceThumbnails));
+        OnPropertyChanged(nameof(HasPendingResults));
+        OnPropertyChanged(nameof(ShowsText));
+        OnPropertyChanged(nameof(ShowsPreviewText));
         OnPropertyChanged(nameof(ShowsReferenceStrip));
         OnPropertyChanged(nameof(AttachmentCounterText));
         OnPropertyChanged(nameof(CanEdit));
@@ -318,6 +353,27 @@ public sealed partial class GenerationChatMessageViewModel : AsyncOperationViewM
         EditCommand.NotifyCanExecuteChanged();
         PickImagesCommand.NotifyCanExecuteChanged();
         AttachImageInputsCommand.NotifyCanExecuteChanged();
+    }
+
+    private void RefreshResponses()
+    {
+        Text = string.Join(Environment.NewLine + Environment.NewLine,
+            _responses.Select(response => response.Text).Where(text => !string.IsNullOrEmpty(text)));
+        OnPropertyChanged(nameof(HasResponses));
+        OnPropertyChanged(nameof(DisplayText));
+        OnPropertyChanged(nameof(ShowsText));
+        OnPropertyChanged(nameof(ShowsPreviewText));
+        OnPropertyChanged(nameof(HasPendingResults));
+        OnPropertyChanged(nameof(CanEdit));
+        EditCommand.NotifyCanExecuteChanged();
+    }
+
+    private void OnResponseChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(Text) or nameof(HasPendingResults))
+        {
+            RefreshResponses();
+        }
     }
 
     [RelayCommand(CanExecute = nameof(CanEdit))]
