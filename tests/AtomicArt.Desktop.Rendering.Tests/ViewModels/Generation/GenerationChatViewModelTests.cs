@@ -215,9 +215,9 @@ public sealed partial class GenerationChatViewModelTests : DesktopControlTestBas
                     return sawIntermediate && bubble.Opacity == 1d;
                 });
 
-                GenerationChatReveal[] choiceRows = view.GetVisualDescendants().OfType<GenerationChatReveal>()
-                    .Where(border => border.Classes.Contains("generation-chat-choice")).ToArray();
-                choiceRows.Should().HaveCount(2).And.OnlyContain(row => !row.IsVisible && row.Bounds.Height == 0d);
+                Button[] choices = view.GetVisualDescendants().OfType<Button>()
+                    .Where(button => button.Classes.Contains("generation-chat-choose")).ToArray();
+                choices.Should().HaveCount(2).And.OnlyContain(button => !button.IsVisible && button.Bounds.Height == 0d);
 
                 foreach (GenerationChatRun run in batch.Runs)
                 {
@@ -409,7 +409,7 @@ public sealed partial class GenerationChatViewModelTests : DesktopControlTestBas
     }
 
     [Fact]
-    public async Task ChatView_WithReadyParallelVariant_ShowsAccentChoiceUnderImageWithoutOverlap()
+    public async Task ChatView_WithReadyParallelVariant_KeepsChoiceVisibleAfterPointerExitAndOpensImage()
     {
         await DispatchAsync(typeof(GenerationChatViewModelTests), async () =>
         {
@@ -436,11 +436,11 @@ public sealed partial class GenerationChatViewModelTests : DesktopControlTestBas
                 window.MouseMove(caption, RawInputModifiers.None);
                 await GenerationChatViewModelTests.WaitForFramesAsync(window, () => reply.ToolsRevealProgress == 1d);
 
-                GenerationChatReveal[] choices = reply.GetVisualDescendants().OfType<GenerationChatReveal>()
-                    .Where(reveal => reveal.Classes.Contains("generation-chat-choice")).ToArray();
+                Button[] choices = reply.GetVisualDescendants().OfType<Button>()
+                    .Where(button => button.Classes.Contains("generation-chat-choose")).ToArray();
                 choices[0].IsVisible.Should().BeTrue();
                 choices[1].IsVisible.Should().BeFalse();
-                Button choose = choices[0].GetVisualDescendants().OfType<Button>().Single();
+                Button choose = choices[0];
                 GenerationChatImageFrame image = reply.GetVisualDescendants().OfType<GenerationChatImageFrame>().First();
                 StackPanel tools = reply.GetVisualDescendants().OfType<StackPanel>()
                     .Single(panel => panel.Classes.Contains("generation-chat-tools"));
@@ -457,6 +457,20 @@ public sealed partial class GenerationChatViewModelTests : DesktopControlTestBas
                 choose.Bounds.Width.Should().BeGreaterThan(180d);
                 Point bottom = (choose.TranslatePoint(new Point(0d, choose.Bounds.Height), window) ?? throw new InvalidOperationException());
                 bottom.Y.Should().BeLessThan(window.Bounds.Height);
+                Rect choiceBounds = choose.Bounds;
+                window.MouseMove(new Point(2d, 2d), RawInputModifiers.None);
+                await GenerationChatViewModelTests.WaitForFramesAsync(window, () => reply.ToolsRevealProgress == 0d);
+                choose.IsVisible.Should().BeTrue();
+                choose.Opacity.Should().Be(1d);
+                choose.Bounds.Should().Be(choiceBounds);
+                GenerationReferenceButton preview = image.GetVisualDescendants().OfType<GenerationReferenceButton>().Single();
+                Point imageCenter = preview.TranslatePoint(new Point(preview.Bounds.Width / 2d, preview.Bounds.Height / 2d), window)
+                    ?? throw new InvalidOperationException();
+                window.MouseMove(imageCenter, RawInputModifiers.None);
+                window.MouseDown(imageCenter, MouseButton.Left);
+                window.MouseUp(imageCenter, MouseButton.Left);
+                context.ImageViewer.Verify(viewer => viewer.OpenAsync(It.IsAny<GalleryImageViewerRequest>(),
+                    It.IsAny<CancellationToken>()), Times.Once);
                 GenerationChatViewModelTests.SaveChatFrame(window, "parallel-choice.png");
                 batch.Runs[1].Complete(null);
             }
