@@ -273,6 +273,9 @@
       "SaveReferences": {
         "Label": "Save references"
       },
+      "AlwaysCopyPixels": {
+        "Label": "Always copy actual pixels"
+      },
       "ReferenceCompressionFormats": {
         "Label": "Allowed compression formats"
       },

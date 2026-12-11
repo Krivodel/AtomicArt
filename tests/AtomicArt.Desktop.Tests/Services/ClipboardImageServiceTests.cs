@@ -34,9 +34,12 @@ public sealed class ClipboardImageServiceTests
         Mock<IStorageProvider> storage = new();
         Mock<IClipboardImageCopier> copier = new();
         string copied = string.Empty;
-        copier.Setup(value => value.CopyFileAsync(It.IsAny<string>(), clipboard.Object, storage.Object, CancellationToken.None))
-            .Callback((string path, IClipboard _, IStorageProvider _, CancellationToken _) => copied = path)
-            .Returns(Task.CompletedTask);
+        copier.Setup(value => value.CopyFileAsync(It.IsAny<Func<CancellationToken, Task<string>>>(),
+                clipboard.Object, storage.Object, CancellationToken.None))
+            .Returns(async (Func<CancellationToken, Task<string>> resolvePath, IClipboard _, IStorageProvider _, CancellationToken ct) =>
+            {
+                copied = await resolvePath(ct);
+            });
         ClipboardImageService service = new(new AttachedImageFileReader(new AttachedImageSignatureValidator()),
             new StubPlatformClipboardImageReader(fallbackInput: null),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<ClipboardImageService>.Instance,

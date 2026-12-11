@@ -273,6 +273,9 @@
       "SaveReferences": {
         "Label": "Сохранять референсы"
       },
+      "AlwaysCopyPixels": {
+        "Label": "Всегда копировать настоящие пиксели"
+      },
       "ReferenceCompressionFormats": {
         "Label": "Разрешённые форматы сжатия"
       },

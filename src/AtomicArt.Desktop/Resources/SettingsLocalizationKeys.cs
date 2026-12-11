@@ -98,6 +98,11 @@ public static class SettingsLocalizationKeys
         public const string Label = "Settings.SaveReferences.Label";
     }
 
+    public static class AlwaysCopyPixels
+    {
+        public const string Label = "Settings.AlwaysCopyPixels.Label";
+    }
+
     public static class ReferenceCompressionFormats
     {
         public const string Label = "Settings.ReferenceCompressionFormats.Label";

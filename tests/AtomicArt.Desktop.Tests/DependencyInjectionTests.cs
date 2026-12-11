@@ -40,6 +40,47 @@ namespace AtomicArt.Desktop.Tests;
 public sealed class DependencyInjectionTests
 {
     [Fact]
+    public void AddDesktopServices_WithDefaultCopyPixelsSetting_DisablesCompatibleCopyForAllEmbeddedViewers()
+    {
+        using ServiceProvider provider = CreateServiceProvider();
+
+        IClipboardImageCopyOverride host = provider.GetRequiredService<IClipboardImageCopyOverride>();
+
+        host.AlwaysCopyPixels.Should().BeFalse();
+        provider.GetRequiredService<IClipboardImageCopier>().Should().NotBeNull();
+        provider.GetRequiredService<IImageViewerWindowFactory>().Should().NotBeNull();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AddDesktopServices_WithCopyPixelsSetting_RestoresAndOverridesEmbeddedPica(bool value)
+    {
+        SettingsState saved = SettingsState.FromValues(new Dictionary<string, string>
+        {
+            [AlwaysCopyPixelsSettingDefinition.KeyValue] = value.ToString()
+        });
+        ServiceCollection services = CreateServices();
+        services.AddSingleton<IAppStateStore>(new StubAppStateStore(saved));
+        services.AddSingleton<IUiThreadDispatcher>(new ImmediateUiThreadDispatcher());
+        using ServiceProvider provider = services.BuildServiceProvider();
+        IClipboardImageCopyOverride host = provider.GetRequiredService<IClipboardImageCopyOverride>();
+        using SettingsViewModel settings = provider.GetRequiredService<SettingsViewModel>();
+
+        await provider.GetRequiredService<ISettingsStateService>().ApplySavedSettingsAsync(CancellationToken.None);
+
+        host.Should().BeSameAs(provider.GetRequiredService<AlwaysCopyPixelsSetting>());
+        host.AlwaysCopyPixels.Should().Be(value);
+        BooleanSettingViewModel editor = settings.Settings.OfType<BooleanSettingViewModel>()
+            .Single(setting => setting.Key == AlwaysCopyPixelsSettingDefinition.KeyValue);
+        editor.Section.Should().Be(SettingsSections.StorageAndPerformance);
+        editor.IsChecked.Should().Be(value);
+        provider.GetRequiredService<AlwaysCopyPixelsSetting>().Apply((!value).ToString());
+        host.AlwaysCopyPixels.Should().Be(!value);
+        editor.IsChecked.Should().Be(!value);
+    }
+
+    [Fact]
     public void AddDesktopServices_WithMainWindowViewModel_ResolvesWithoutCircularDependencies()
     {
         using ServiceProvider serviceProvider = DependencyInjectionTests.CreateServiceProvider();

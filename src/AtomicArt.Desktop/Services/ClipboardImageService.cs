@@ -74,12 +74,14 @@ public sealed class ClipboardImageService :
             ?? throw new InvalidOperationException("Storage provider is not attached.");
         if (GeneratedImageTiff.IsTiffFile(imagePath))
         {
-            imagePath = await _collections.GetFullAtlasAsync(imagePath, ct).ConfigureAwait(false);
+            await _imageCopier.CopyFileAsync(
+                operationCt => _collections.GetFullAtlasAsync(imagePath, operationCt),
+                clipboard, storageProvider, ct).ConfigureAwait(false);
         }
-
-        await _imageCopier
-            .CopyFileAsync(imagePath, clipboard, storageProvider, ct)
-            .ConfigureAwait(false);
+        else
+        {
+            await _imageCopier.CopyFileAsync(imagePath, clipboard, storageProvider, ct).ConfigureAwait(false);
+        }
         ct.ThrowIfCancellationRequested();
     }
 

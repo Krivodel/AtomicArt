@@ -316,6 +316,8 @@ public static class DependencyInjection
         services.AddSingleton<ITrustedImageFileService, TrustedImageFileService>();
         services.AddSingleton<IFileRevealService, FileRevealService>();
         services.AddPicaViewer();
+        services.AddSingleton<IClipboardImageCopyOverride>(provider =>
+            provider.GetRequiredService<AlwaysCopyPixelsSetting>());
 
         if (OperatingSystem.IsWindows())
         {
