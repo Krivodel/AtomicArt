@@ -152,6 +152,7 @@ public static class DependencyInjection
         services.AddViewTemplate<SecretSettingViewModel, SecretSettingView>();
         services.AddViewTemplate<NumericSettingViewModel, NumericSettingView>();
         services.AddViewTemplate<ImageViewerWindowLimitSettingViewModel, ImageViewerWindowLimitSettingView>();
+        services.AddViewTemplate<ToolTipsSettingViewModel, ToolTipsSettingView>();
         services.AddViewTemplate<GenerationNotificationsSettingViewModel, GenerationNotificationsSettingView>();
         services.AddViewTemplate<BooleanSettingViewModel, BooleanSettingView>();
         services.AddViewTemplate<ReferenceCompressionFormatsSettingViewModel, ReferenceCompressionFormatsSettingView>();

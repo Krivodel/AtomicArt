@@ -9,6 +9,7 @@ public sealed class GpuResourceCacheSettingDefinition : IDisplaySettingDefinitio
     public string Key => SettingKey;
     public int Order => 300;
     public string DisplayNameKey => SettingsLocalizationKeys.GpuCache.Label;
+    public string DescriptionKey => ToolTipLocalizationKeys.Settings.GpuCache;
     public SettingsSection Section => SettingsSections.StorageAndPerformance;
     public string RestartNoticeKey => SettingsLocalizationKeys.GpuCache.RestartNotice;
 }

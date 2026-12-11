@@ -12,6 +12,7 @@ public sealed class ImageViewerWindowLimitSettingDefinition : IDisplaySettingDef
     public string Key => KeyValue;
     public int Order => 230;
     public string DisplayNameKey => SettingsLocalizationKeys.ImageViewer.WindowLimitLabel;
+    public string DescriptionKey => ToolTipLocalizationKeys.Settings.WindowLimit;
     public SettingsSection Section => SettingsSections.Appearance;
     public int DefaultValue => 3;
 

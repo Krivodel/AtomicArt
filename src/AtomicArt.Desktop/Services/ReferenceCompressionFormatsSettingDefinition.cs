@@ -17,5 +17,6 @@ public sealed class ReferenceCompressionFormatsSettingDefinition : IDisplaySetti
     public string Key => KeyValue;
     public int Order => 270;
     public string DisplayNameKey => SettingsLocalizationKeys.ReferenceCompressionFormats.Label;
+    public string DescriptionKey => ToolTipLocalizationKeys.Settings.CompressionFormats;
     public SettingsSection Section => SettingsSections.References;
 }

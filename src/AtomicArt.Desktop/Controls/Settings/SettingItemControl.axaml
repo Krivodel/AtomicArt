@@ -4,7 +4,8 @@
              xmlns:settings="using:AtomicArt.Desktop.ViewModels.Settings"
              x:Class="AtomicArt.Desktop.Controls.Settings.SettingItemControl"
              x:Name="Root"
-             x:DataType="settings:ISettingItemViewModel">
+             x:DataType="settings:ISettingItemViewModel"
+             Classes="has-tooltip">
     <Grid RowDefinitions="Auto,Auto,Auto">
         <Panel VerticalAlignment="Center">
             <TextBlock VerticalAlignment="Center"

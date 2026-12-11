@@ -12,6 +12,7 @@ using AtomicArt.Desktop.Services.Gallery;
 using AtomicArt.Desktop.Services.Logging;
 using AtomicArt.Desktop.Services.Paths;
 using AtomicArt.Desktop.Services.SingleInstance;
+using AtomicArt.Desktop.Services.Settings;
 using AtomicArt.Desktop.Services.State;
 using AtomicArt.Desktop.Services.Updates;
 using AtomicArt.Desktop.ViewModels;
@@ -30,6 +31,7 @@ public class App : Avalonia.Application
     private static bool ShouldOfferInitialRootDirectorySelection;
 
     private ServiceProvider? _serviceProvider;
+    private ToolTipResourceBinding? _toolTipResourceBinding;
     private ILogger<App>? _logger;
     private bool _isShutdownFlushCompleted;
     private bool _isShutdownFlushRunning;
@@ -58,6 +60,7 @@ public class App : Avalonia.Application
         }
 
         _serviceProvider = services.BuildServiceProvider();
+        _toolTipResourceBinding = new ToolTipResourceBinding(Resources, _serviceProvider.GetRequiredService<ToolTipSettings>());
         _logger = _serviceProvider.GetRequiredService<ILogger<App>>();
         _logger.LogInformation("Atomic Art desktop services were initialized.");
 
@@ -320,6 +323,8 @@ public class App : Avalonia.Application
     private void OnDesktopLifetimeExit(object? sender, ControlledApplicationLifetimeExitEventArgs e)
     {
         s_singleInstanceCoordinator?.DetachActivationHandler();
+        _toolTipResourceBinding?.Dispose();
+        _toolTipResourceBinding = null;
 
         if (_serviceProvider is not null)
         {

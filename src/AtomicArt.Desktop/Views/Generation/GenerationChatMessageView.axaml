@@ -105,9 +105,10 @@
                                    Classes="panel-label"
                                    Foreground="{StaticResource MetadataSecondaryTextBrush}"
                                    Text="{Binding TimeText}" />
-                        <Button Classes="Icon generation-chat-action"
+                        <Button Classes="Icon generation-chat-action has-tooltip"
                                 IsEnabled="{Binding Text, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                                 AutomationProperties.Name="{i18n:I18n {x:Static resources:CommonLocalizationKeys.Copy}}"
+                                ToolTip.Tip="{i18n:I18n {x:Static resources:ToolTipLocalizationKeys+Chat.Copy}}"
                                 Command="{Binding CopyCommand}">
                             <Panel IsHitTestVisible="False">
                                 <Path Classes="metadata-outline-icon"
@@ -119,8 +120,9 @@
                                           Data="{StaticResource AppCheckIcon}" />
                             </Panel>
                         </Button>
-                        <Button Classes="Icon generation-chat-action"
+                        <Button Classes="Icon generation-chat-action has-tooltip"
                                 AutomationProperties.Name="{i18n:I18n {x:Static resources:GenerationChatLocalizationKeys.Edit}}"
+                                ToolTip.Tip="{i18n:I18n {x:Static resources:ToolTipLocalizationKeys+Chat.Edit}}"
                                 Command="{Binding EditCommand}">
                             <Path Classes="metadata-outline-icon"
                                   Data="{StaticResource MetadataRepeatIcon}" />

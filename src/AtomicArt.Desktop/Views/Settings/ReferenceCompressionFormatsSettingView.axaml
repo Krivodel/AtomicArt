@@ -7,7 +7,17 @@
     <Border Padding="0,16,0,0"
             BorderBrush="{StaticResource MetadataDividerBrush}"
             BorderThickness="0,1,0,0">
-        <controls:SettingItemControl>
+        <controls:SettingItemControl ToolTip.Tip="{x:Null}">
+            <controls:SettingItemControl.Header>
+                <Border HorizontalAlignment="Left"
+                        Classes="has-tooltip"
+                        Background="Transparent"
+                        ToolTip.Tip="{Binding Description}">
+                    <TextBlock Classes="settings-label"
+                               TextWrapping="Wrap"
+                               Text="{Binding DisplayName}" />
+                </Border>
+            </controls:SettingItemControl.Header>
             <controls:SettingItemControl.Editor>
                 <ItemsControl Margin="0,12,0,0"
                               IsEnabled="{Binding !IsLoading}"

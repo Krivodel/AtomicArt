@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
 using AtomicArt.Contracts.Generation;
+using AtomicArt.Desktop.Resources;
 using AtomicArt.Desktop.Services.Generation;
 using AtomicArt.Desktop.Services.Localization;
 
@@ -13,6 +14,12 @@ public sealed partial class GenerationModelParameterViewModel : ObservableObject
 {
     public string Name { get; }
     public string Label => _textProvider.Get(_labelLocalizationKey);
+    public string Description => _textProvider.Get(Name switch
+    {
+        GenerationParameterNames.Background => ToolTipLocalizationKeys.Generation.Background,
+        GenerationParameterNames.ReferenceDetail => ToolTipLocalizationKeys.Generation.ReferenceDetail,
+        _ => _labelLocalizationKey
+    });
     public IReadOnlyList<GenerationOptionViewModel> Options { get; }
     public JsonElement Value => JsonSerializer.SerializeToElement(SelectedOption.Value);
 
@@ -60,6 +67,7 @@ public sealed partial class GenerationModelParameterViewModel : ObservableObject
     public void RefreshLocalization()
     {
         OnPropertyChanged(nameof(Label));
+        OnPropertyChanged(nameof(Description));
 
         foreach (GenerationOptionViewModel option in Options)
         {

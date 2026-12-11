@@ -54,6 +54,36 @@ public sealed class NanoBanana2PanelViewTests : AnimatedGalleryControlTestBase
     private const string PromptHeightResourceKey = "PromptHeight";
 
     [Theory]
+    [InlineData(false, "Transparency.", "How closely the model examines references. 'Original' provides the most detail.")]
+    [InlineData(true, "Прозрачность.", "Детализация анализа референсов. 'Исходная' самая качественная.")]
+    public async Task NanoBanana3Options_WhenShown_HaveLocalizedTipsOnTheWholeParameter(bool useRussian,
+        string backgroundTip, string detailTip)
+    {
+        await DispatchAsync(() =>
+        {
+            using ShownPanelContext context = new(1600d, ExpandedPanelHeight,
+                useRussian ? TestLocalizationTextProvider.Russian : TestLocalizationTextProvider.Default);
+            context.ViewModel.SelectedModel = context.ViewModel.AvailableModels.Single(model => model.Id == "openrouter-nano-banana-3");
+            ShowGenerationOptions(context);
+            GenerationOptionSelector[] selectors = context.View.GetVisualDescendants().OfType<GenerationOptionSelector>().ToArray();
+
+            foreach (GenerationModelParameterViewModel parameter in context.ViewModel.AdditionalOptions)
+            {
+                GenerationOptionSelector selector = selectors.Single(control => ReferenceEquals(control.DataContext, parameter));
+                ToolTip.GetTip(selector).Should().Be(parameter.Description);
+                ToolTip.GetShowDelay(selector).Should().Be(800);
+                ToolTip.GetServiceEnabled(selector).Should().BeTrue();
+                parameter.Description.Should().NotStartWith("ToolTips.");
+            }
+
+            context.ViewModel.AdditionalOptions.Single(option => option.Name == GenerationParameterNames.Background)
+                .Description.Should().Be(backgroundTip);
+            context.ViewModel.AdditionalOptions.Single(option => option.Name == GenerationParameterNames.ReferenceDetail)
+                .Description.Should().Be(detailTip);
+        });
+    }
+
+    [Theory]
     [InlineData(640d)]
     [InlineData(1600d)]
     public async Task AdditionalOptionIcons_WhenClicked_ResetOnlyTheirParameter(double panelWidth)
@@ -1132,7 +1162,7 @@ public sealed class NanoBanana2PanelViewTests : AnimatedGalleryControlTestBase
     }
 
     [Fact]
-    public async Task TemperatureControls_WhenPanelIsShown_HaveNoToolTips()
+    public async Task TemperatureControls_WhenPanelIsShown_ExplainTheOptionsWithoutDuplicateResetTips()
     {
         await DispatchAsync(() =>
         {
@@ -1145,7 +1175,8 @@ public sealed class NanoBanana2PanelViewTests : AnimatedGalleryControlTestBase
                 .OfType<Button>()
                 .ToList();
 
-            ToolTip.GetTip(temperatureButton).Should().BeNull();
+            ToolTip.GetTip(temperatureButton).Should().BeOfType<string>().Which.Should()
+                .NotBeNullOrWhiteSpace().And.NotStartWith("ToolTips.");
             resetButtons.Should().AllSatisfy(button =>
                 ToolTip.GetTip(button).Should().BeNull());
         });
@@ -2160,9 +2191,9 @@ public sealed class NanoBanana2PanelViewTests : AnimatedGalleryControlTestBase
         public Window Window { get; }
         public TestUiFrameScheduler FrameScheduler { get; } = new();
 
-        public ShownPanelContext(double? width = null, double? height = null)
+        public ShownPanelContext(double? width = null, double? height = null, TestLocalizationTextProvider? textProvider = null)
         {
-            ViewModel = CreateViewModel();
+            ViewModel = CreateViewModel(textProvider: textProvider);
             View = new NanoBanana2PanelView(FrameScheduler)
             {
                 DataContext = ViewModel

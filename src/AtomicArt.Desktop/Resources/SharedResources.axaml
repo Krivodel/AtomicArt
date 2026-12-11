@@ -9,5 +9,7 @@
         <MergeResourceInclude Source="/Resources/Icons.axaml" />
     </ResourceDictionary.MergedDictionaries>
 
+    <x:Boolean x:Key="ToolTipsEnabled">True</x:Boolean>
+    <x:Int32 x:Key="ToolTipShowDelay">800</x:Int32>
     <FontFamily x:Key="DefaultFontFamily">$Default</FontFamily>
 </ResourceDictionary>

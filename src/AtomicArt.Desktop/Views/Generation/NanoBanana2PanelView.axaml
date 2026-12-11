@@ -22,7 +22,9 @@
                           MinWidth="{StaticResource GenerationModelComboMinWidth}"
                           Margin="-5,0,0,0"
                           HorizontalAlignment="Left"
+                          Classes="has-tooltip"
                           IsEnabled="{Binding HasLoadedCatalog}"
+                          ToolTip.Tip="{i18n:I18n {x:Static resources:ToolTipLocalizationKeys+Generation.Model}}"
                           ItemsSource="{Binding AvailableModels}"
                           SelectedItem="{Binding SelectedModel}">
                     <ComboBox.ItemTemplate>
@@ -35,11 +37,13 @@
                 <ComboBox x:Name="AspectRatioComboBox"
                           Grid.Column="1"
                           MinWidth="{StaticResource GenerationOptionComboMinWidth}"
+                          Classes="has-tooltip"
                           IsEnabled="{Binding HasLoadedCatalog}"
                           ContainerClearing="OnAspectRatioContainerClearing"
                           ContainerPrepared="OnAspectRatioContainerPrepared"
                           DropDownClosed="OnAspectRatioDropDownClosed"
                           DropDownOpened="OnAspectRatioDropDownOpened"
+                          ToolTip.Tip="{i18n:I18n {x:Static resources:ToolTipLocalizationKeys+Generation.AspectRatio}}"
                           ItemsSource="{Binding AspectRatioOptions}"
                           SelectedItem="{Binding SelectedAspectRatioOption}">
                     <ComboBox.ItemTemplate>
@@ -51,9 +55,11 @@
 
                 <ComboBox Grid.Column="2"
                           MinWidth="{StaticResource GenerationOptionComboMinWidth}"
+                          Classes="has-tooltip"
                           IsVisible="{Binding IsLocalCodexSelected}"
                           AutomationProperties.Name="{i18n:I18n {x:Static resources:GenerationUiLocalizationKeys+Thinking.TextModel}}"
                           PlaceholderText="{i18n:I18n {x:Static resources:GenerationUiLocalizationKeys+Thinking.TextModel}}"
+                          ToolTip.Tip="{i18n:I18n {x:Static resources:ToolTipLocalizationKeys+Generation.TextModel}}"
                           ItemsSource="{Binding CodexTextModels}"
                           SelectedItem="{Binding SelectedCodexTextModel}">
                     <ComboBox.ItemTemplate>
@@ -66,8 +72,10 @@
                 <ComboBox x:Name="ResolutionComboBox"
                           Grid.Column="2"
                           MinWidth="{StaticResource GenerationOptionComboMinWidth}"
+                          Classes="has-tooltip"
                           IsVisible="{Binding !IsLocalCodexSelected}"
                           IsEnabled="{Binding HasLoadedCatalog}"
+                          ToolTip.Tip="{i18n:I18n {x:Static resources:ToolTipLocalizationKeys+Generation.Resolution}}"
                           ItemsSource="{Binding Resolutions}"
                           SelectedItem="{Binding SelectedResolution}" />
 
@@ -80,9 +88,10 @@
                             HorizontalAlignment="Left"
                             VerticalAlignment="Center">
                         <Button x:Name="TemperatureButton"
-                                Classes="Icon generation-option"
+                                Classes="Icon generation-option has-tooltip"
                                 IsEnabled="{Binding HasLoadedCatalog}"
-                                Click="OnTemperatureButtonClick">
+                                Click="OnTemperatureButtonClick"
+                                ToolTip.Tip="{i18n:I18n {x:Static resources:ToolTipLocalizationKeys+Generation.MoreOptions}}">
                             <Button.IsVisible>
                                 <MultiBinding Converter="{x:Static converters:BoolConverters.And}">
                                     <Binding Path="SupportsGenerationOptions" />
@@ -126,9 +135,11 @@
                                             Classes="generation-advanced-options"
                                             Spacing="12">
                                     <Grid VerticalAlignment="Center"
+                                          Classes="has-tooltip"
                                           IsVisible="{Binding SupportsTemperature}"
                                           ColumnDefinitions="Auto,Auto,*"
-                                          RowDefinitions="Auto,Auto">
+                                          RowDefinitions="Auto,Auto"
+                                          ToolTip.Tip="{i18n:I18n {x:Static resources:ToolTipLocalizationKeys+Generation.Temperature}}">
                                         <Button Grid.Row="0"
                                                 Grid.Column="0"
                                                 Grid.RowSpan="2"
@@ -151,8 +162,10 @@
                                                 TickFrequency="{Binding TemperatureStep}"
                                                 Value="{Binding Temperature, Mode=TwoWay}" />
                                     </Grid>
-                                    <controls:GenerationOptionSelector IsVisible="{Binding SupportsQuality}"
+                                    <controls:GenerationOptionSelector Classes="has-tooltip"
+                                                                       IsVisible="{Binding SupportsQuality}"
                                                                        ResetIcon="{StaticResource AppQualityIcon}"
+                                                                       ToolTip.Tip="{i18n:I18n {x:Static resources:ToolTipLocalizationKeys+Generation.Quality}}"
                                                                        ResetCommand="{Binding ResetQualityCommand}">
                                         <controls:GenerationOptionSelector.Selector>
                                             <ComboBox x:Name="QualityComboBox"
@@ -172,9 +185,11 @@
                                             </ComboBox>
                                         </controls:GenerationOptionSelector.Selector>
                                     </controls:GenerationOptionSelector>
-                                    <controls:GenerationOptionSelector IsVisible="{Binding SupportsComplexity}"
+                                    <controls:GenerationOptionSelector Classes="has-tooltip"
+                                                                       IsVisible="{Binding SupportsComplexity}"
                                                                        ResetButtonName="{i18n:I18n {x:Static resources:GenerationUiLocalizationKeys+Complexity.Label}}"
                                                                        ResetIcon="{StaticResource AppBrainIcon}"
+                                                                       ToolTip.Tip="{i18n:I18n {x:Static resources:ToolTipLocalizationKeys+Generation.Complexity}}"
                                                                        ResetCommand="{Binding ResetComplexityCommand}">
                                         <controls:GenerationOptionSelector.Selector>
                                             <ComboBox x:Name="ComplexityComboBox"
@@ -191,8 +206,10 @@
                                         </controls:GenerationOptionSelector.Selector>
                                     </controls:GenerationOptionSelector>
                                     <views:AdditionalGenerationOptionsView IsVisible="{Binding HasAdditionalOptions}" />
-                                    <controls:GenerationOptionSelector IsVisible="{Binding SupportsThinkingLevel}"
+                                    <controls:GenerationOptionSelector Classes="has-tooltip"
+                                                                       IsVisible="{Binding SupportsThinkingLevel}"
                                                                        ResetIcon="{StaticResource AppBrainIcon}"
+                                                                       ToolTip.Tip="{i18n:I18n {x:Static resources:ToolTipLocalizationKeys+Generation.Thinking}}"
                                                                        ResetCommand="{Binding ResetThinkingLevelCommand}">
                                         <controls:GenerationOptionSelector.Selector>
                                             <ComboBox x:Name="ThinkingLevelComboBox"
@@ -208,9 +225,11 @@
                                         </controls:GenerationOptionSelector.Selector>
                                     </controls:GenerationOptionSelector>
                                     <controls:GenerationOptionSelector x:Name="CodexReasoningSelector"
+                                                                       Classes="has-tooltip"
                                                                        IsVisible="{Binding IsLocalCodexSelected}"
                                                                        ResetButtonName="{i18n:I18n {x:Static resources:GenerationUiLocalizationKeys+Thinking.Label}}"
                                                                        ResetIcon="{StaticResource AppBrainIcon}"
+                                                                       ToolTip.Tip="{i18n:I18n {x:Static resources:ToolTipLocalizationKeys+Generation.Thinking}}"
                                                                        ResetCommand="{Binding ResetThinkingLevelCommand}">
                                         <controls:GenerationOptionSelector.Selector>
                                             <ComboBox MinWidth="{StaticResource GenerationOptionComboMinWidth}"
@@ -227,9 +246,11 @@
                                         </controls:GenerationOptionSelector.Selector>
                                     </controls:GenerationOptionSelector>
                                     <controls:GenerationOptionSelector x:Name="CodexSkillSelector"
+                                                                       Classes="has-tooltip"
                                                                        IsVisible="{Binding IsLocalCodexSelected}"
                                                                        ResetButtonName="{i18n:I18n {x:Static resources:GenerationUiLocalizationKeys+Skill.Label}}"
                                                                        ResetIcon="{StaticResource AppSkillIcon}"
+                                                                       ToolTip.Tip="{i18n:I18n {x:Static resources:ToolTipLocalizationKeys+Generation.Skill}}"
                                                                        ResetCommand="{Binding ResetCodexSkillCommand}">
                                         <controls:GenerationOptionSelector.Selector>
                                             <ComboBox MinWidth="{StaticResource GenerationOptionComboMinWidth}"
@@ -255,7 +276,9 @@
                           MaxWidth="{StaticResource GenerationOptionComboMinWidth}"
                           Margin="0,0,-5,0"
                           HorizontalAlignment="Right"
+                          Classes="has-tooltip"
                           IsEnabled="{Binding HasLoadedCatalog}"
+                          ToolTip.Tip="{i18n:I18n {x:Static resources:ToolTipLocalizationKeys+Generation.Count}}"
                           ItemsSource="{Binding GenerationCounts}"
                           SelectedItem="{Binding GenerationCount}">
                     <ComboBox.ItemTemplate>

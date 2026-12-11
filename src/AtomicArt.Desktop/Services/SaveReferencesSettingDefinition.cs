@@ -10,5 +10,6 @@ public sealed class SaveReferencesSettingDefinition : IDisplaySettingDefinition
     public string Key => KeyValue;
     public int Order => 260;
     public string DisplayNameKey => SettingsLocalizationKeys.SaveReferences.Label;
+    public string DescriptionKey => ToolTipLocalizationKeys.Settings.SaveReferences;
     public SettingsSection Section => SettingsSections.References;
 }

@@ -307,6 +307,7 @@ public sealed class DependencyInjectionTests
                 typeof(SecretSettingViewModel),
                 typeof(NumericSettingViewModel),
                 typeof(ImageViewerWindowLimitSettingViewModel),
+                typeof(ToolTipsSettingViewModel),
                 typeof(GenerationNotificationsSettingViewModel),
                 typeof(BooleanSettingViewModel),
                 typeof(ReferenceCompressionFormatsSettingViewModel),
@@ -536,7 +537,8 @@ public sealed class DependencyInjectionTests
         limit.Limit.Should().Be(3);
         settings.Where(item => item.Section == SettingsSections.Appearance).OrderBy(item => item.Order)
             .Select(item => item.Key).SkipWhile(key => key != PromptTextSizeSettingDefinition.KeyValue)
-            .Take(3).Should().Equal(PromptTextSizeSettingDefinition.KeyValue, ChatTextSizeSettingDefinition.KeyValue, definition.Key);
+            .Take(4).Should().Equal(PromptTextSizeSettingDefinition.KeyValue, ChatTextSizeSettingDefinition.KeyValue,
+                ToolTipsSettingDefinition.KeyValue, definition.Key);
     }
 
     [Fact]

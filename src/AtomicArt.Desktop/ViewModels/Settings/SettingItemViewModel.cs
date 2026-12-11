@@ -12,6 +12,7 @@ public abstract class SettingItemViewModel : ObservableValidator, ISettingItemVi
     public string Key { get; }
     public int Order { get; }
     public string DisplayName => _textProvider.Get(_definition.DisplayNameKey);
+    public string? Description => _definition.DescriptionKey is { } key ? _textProvider.Get(key) : null;
     public SettingsSection Section { get; }
     public bool IsLoading
     {
@@ -73,6 +74,7 @@ public abstract class SettingItemViewModel : ObservableValidator, ISettingItemVi
     public virtual void RefreshLocalization()
     {
         OnPropertyChanged(nameof(DisplayName));
+        OnPropertyChanged(nameof(Description));
 
         if (_errorLocalizationKey is not null)
         {

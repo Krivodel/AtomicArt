@@ -1,6 +1,8 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="using:AtomicArt.Desktop.Controls.Settings"
+             xmlns:i18n="https://codewf.com"
+             xmlns:resources="using:AtomicArt.Desktop.Resources"
              xmlns:settings="using:AtomicArt.Desktop.ViewModels.Settings"
              x:Class="AtomicArt.Desktop.Views.Settings.DataRootSettingView"
              x:DataType="settings:DataRootSettingViewModel">
@@ -14,7 +16,8 @@
                             Width="{StaticResource SettingsInputMinHeight}"
                             Height="{StaticResource SettingsInputMinHeight}"
                             Margin="{StaticResource SettingsActionButtonMargin}"
-                            Classes="Icon"
+                            Classes="Icon has-tooltip"
+                            ToolTip.Tip="{i18n:I18n {x:Static resources:ToolTipLocalizationKeys+Settings.DataRoot}}"
                             Command="{Binding ChangeDirectoryCommand}">
                         <PathIcon Width="{StaticResource SettingsIconSize}"
                                   Height="{StaticResource SettingsIconSize}"

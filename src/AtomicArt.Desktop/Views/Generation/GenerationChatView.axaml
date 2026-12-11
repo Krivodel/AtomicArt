@@ -50,8 +50,9 @@
                                         Width="{StaticResource TitleButtonSize}"
                                         Height="{StaticResource TitleButtonSize}"
                                         Padding="{StaticResource ZeroThickness}"
-                                        Classes="Icon"
+                                        Classes="Icon has-tooltip"
                                         AutomationProperties.Name="{i18n:I18n {x:Static resources:GalleryLocalizationKeys+Actions.ShowInGallery}}"
+                                        ToolTip.Tip="{i18n:I18n {x:Static resources:ToolTipLocalizationKeys+Chat.ShowInGallery}}"
                                         Command="{Binding ShowInGalleryCommand}">
                                     <PathIcon Data="{x:Static galleryServices:AtomicArtPicaActions.ShowInGalleryIconGeometry}" />
                                 </Button>
@@ -59,8 +60,9 @@
                                         Width="{StaticResource TitleButtonSize}"
                                         Height="{StaticResource TitleButtonSize}"
                                         Padding="{StaticResource ZeroThickness}"
-                                        Classes="Icon"
+                                        Classes="Icon has-tooltip"
                                         AutomationProperties.Name="{i18n:I18n {x:Static resources:GenerationChatLocalizationKeys.Branches}}"
+                                        ToolTip.Tip="{i18n:I18n {x:Static resources:ToolTipLocalizationKeys+Chat.Branches}}"
                                         Command="{Binding OpenBranchMapCommand}">
                                     <Path Classes="metadata-outline-icon"
                                           Data="{StaticResource AppBranchIcon}" />
@@ -69,8 +71,9 @@
                                         Width="{StaticResource TitleButtonSize}"
                                         Height="{StaticResource TitleButtonSize}"
                                         Padding="{StaticResource ZeroThickness}"
-                                        Classes="Icon"
+                                        Classes="Icon has-tooltip"
                                         AutomationProperties.Name="{i18n:I18n {x:Static resources:GenerationChatLocalizationKeys.Collapse}}"
+                                        ToolTip.Tip="{i18n:I18n {x:Static resources:ToolTipLocalizationKeys+Chat.Close}}"
                                         Command="{Binding CollapseCommand}">
                                     <PathIcon Data="{StaticResource AppCloseIcon}" />
                                 </Button>

@@ -441,6 +441,7 @@ public sealed class LocalizationServiceTests : IDisposable
                 typeof(GalleryLocalizationKeys),
                 typeof(Dlss5LocalizationKeys),
                 typeof(SettingsLocalizationKeys),
+                typeof(ToolTipLocalizationKeys),
                 typeof(UpdateLocalizationKeys),
                 typeof(GenerationLocalizationKeys)
             ];

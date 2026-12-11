@@ -1,0 +1,43 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:behaviors="using:AtomicArt.Desktop.Behaviors"
+             xmlns:controls="using:AtomicArt.Desktop.Controls.Settings"
+             xmlns:i18n="https://codewf.com"
+             xmlns:resources="using:AtomicArt.Desktop.Resources"
+             xmlns:settings="using:AtomicArt.Desktop.ViewModels.Settings"
+             xmlns:sukiTheme="using:SukiUI.Theme"
+             x:Class="AtomicArt.Desktop.Views.Settings.ToolTipsSettingView"
+             x:DataType="settings:ToolTipsSettingViewModel">
+    <controls:SettingItemControl>
+        <controls:SettingItemControl.Header>
+            <Grid ColumnDefinitions="*,Auto,Auto"
+                  ColumnSpacing="{StaticResource SettingsInlineControlSpacing}">
+                <Button VerticalAlignment="Center"
+                        Theme="{StaticResource SettingsLabelButtonTheme}"
+                        Command="{Binding ToggleCommand}">
+                    <TextBlock Classes="settings-label"
+                               Text="{Binding DisplayName}" />
+                </Button>
+                <NumericUpDown Grid.Column="1"
+                               Width="120"
+                               Margin="{StaticResource InputOuterInset}"
+                               Padding="{StaticResource ZeroThickness}"
+                               IsEnabled="{Binding IsInputEnabled}"
+                               AutomationProperties.Name="{i18n:I18n {x:Static resources:ToolTipLocalizationKeys+Settings.Delay}}"
+                               Increment="0.1"
+                               Maximum="{Binding MaximumDelay}"
+                               Minimum="0"
+                               TextConverter="{StaticResource FlexibleDecimalTextConverter}"
+                               behaviors:SettingCommitBehavior.Command="{Binding ApplyCommand}"
+                               Value="{Binding DelaySeconds, Mode=TwoWay}"
+                               sukiTheme:NumericUpDownExtensions.Unit="{Binding SecondsText}" />
+                <CheckBox Grid.Column="2"
+                          VerticalAlignment="Center"
+                          Classes="settings-switch"
+                          IsEnabled="{Binding !IsLoading}"
+                          AutomationProperties.Name="{Binding DisplayName}"
+                          IsChecked="{Binding IsEnabled, Mode=TwoWay}" />
+            </Grid>
+        </controls:SettingItemControl.Header>
+    </controls:SettingItemControl>
+</UserControl>

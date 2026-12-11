@@ -1,7 +1,8 @@
 <Styles xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:overlays="using:AtomicArt.Desktop.Controls.Overlays"
-        xmlns:settings="using:AtomicArt.Desktop.Controls.Settings">
+        xmlns:settings="using:AtomicArt.Desktop.Controls.Settings"
+        xmlns:settingsVm="using:AtomicArt.Desktop.ViewModels.Settings">
     <Styles.Resources>
         <ControlTheme x:Key="SettingsLabelButtonTheme"
                       TargetType="Button">
@@ -221,6 +222,12 @@
     <Style Selector="Border.settings-model-row:pointerover TextBlock.settings-model-name">
         <Setter Property="Foreground"
                 Value="{StaticResource MetadataRepeatBrush}" />
+    </Style>
+
+    <Style x:DataType="settingsVm:ISettingItemViewModel"
+           Selector="settings|SettingItemControl">
+        <Setter Property="ToolTip.Tip"
+                Value="{Binding Description}" />
     </Style>
 
     <Style Selector="settings|SettingItemControl ContentControl#SettingEditor">

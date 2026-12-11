@@ -1,4 +1,5 @@
 <Styles xmlns="https://github.com/avaloniaui">
+    <StyleInclude Source="/Resources/ToolTipStyles.axaml" />
     <StyleInclude Source="/Resources/ComboBoxStyles.axaml" />
     <StyleInclude Source="/Resources/CheckBoxStyles.axaml" />
     <StyleInclude Source="/Resources/TextStyles.axaml" />

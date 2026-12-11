@@ -263,7 +263,7 @@
         "ConfirmDeletionLabel": "Confirm deletion"
       },
       "ImageViewer": {
-      "WindowLimitLabel": "Open image limit"
+        "WindowLimitLabel": "Open image limit"
       },
       "GpuCache": {
         "Label": "GPU cache",
@@ -288,6 +288,11 @@
         "Completed": "Migration complete.",
         "MigrationFailed": "Could not move the saved data. Check that the folder is empty and writable and that the disk has enough free space. The previous folder remains in use.",
         "CleanupFailed": "The new folder is already in use, but the previous folder could not be fully cleaned. Cleanup will be retried the next time the application starts."
+      },
+      "ToolTips": {
+        "Label": "Tooltips",
+        "Delay": "Tooltip delay",
+        "Seconds": "sec."
       }
     },
     "Updates": {
@@ -340,6 +345,40 @@
         "LocalStructureIntensity": "Local Structure Intensity",
         "SkinStructureStrength": "Skin Structure Strength",
         "LocalToneStrength": "Local Tone Strength"
+      }
+    },
+    "ToolTips": {
+      "Generation": {
+        "Model": "Model.",
+        "AspectRatio": "Aspect ratio.",
+        "Resolution": "Resolution.",
+        "Background": "Transparency.",
+        "ReferenceDetail": "How closely the model examines references. 'Original' provides the most detail.",
+        "Thinking": "Reasoning level.",
+        "Count": "Number of parallel generations.",
+        "Attach": "Attach references.",
+        "Temperature": "Result variety. Higher values can produce more varied results.",
+        "Quality": "Image quality.",
+        "Complexity": "Image detail level.",
+        "TextModel": "The Codex model that reads your request and manages image generation.",
+        "Skill": "Additional instructions for Codex when working with images.",
+        "MoreOptions": "Additional generation settings."
+      },
+      "Chat": {
+        "ShowInGallery": "Show this chat in the gallery.",
+        "Branches": "Open the tree of related chats.",
+        "Close": "Close chat.",
+        "Copy": "Copy message text.",
+        "Edit": "Edit message text and images."
+      },
+      "Settings": {
+        "WindowLimit": "Limit the number of images open at the same time to reduce resource usage.",
+        "ConfirmDeletion": "Ask for confirmation before deleting generations from the gallery to prevent accidental deletion.",
+        "Notifications": "Notify when generation finishes or fails. You can upload your own notification sound or reset it with the cross button.",
+        "SaveReferences": "Save attached references together with the generation.",
+        "CompressionFormats": "If a reference is too large for the selected model, it is compressed automatically while preserving the best possible quality. Choose which formats it may be compressed into. If it already fits the model limit, its format stays unchanged regardless of these settings.",
+        "DataRoot": "Choose a new save folder and move all saved data into it automatically. The new folder must be empty.",
+        "GpuCache": "How much video memory can be used to keep graphics ready for display. A larger cache may speed up repeated drawing but uses more video memory."
       }
     }
   }
