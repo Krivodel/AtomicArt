@@ -9,6 +9,7 @@ public static class SettingsLocalizationKeys
         public const string Connection = "Settings.Sections.Connection";
         public const string Models = "Settings.Sections.Models";
         public const string Appearance = "Settings.Sections.Appearance";
+        public const string References = "Settings.Sections.References";
         public const string StorageAndPerformance =
             "Settings.Sections.StorageAndPerformance";
     }
@@ -95,6 +96,11 @@ public static class SettingsLocalizationKeys
     public static class SaveReferences
     {
         public const string Label = "Settings.SaveReferences.Label";
+    }
+
+    public static class ReferenceCompressionFormats
+    {
+        public const string Label = "Settings.ReferenceCompressionFormats.Label";
     }
 
     public static class DataRoot

@@ -19,6 +19,7 @@ using AtomicArt.Desktop.Services.Paths;
 using AtomicArt.Desktop.Tests.Common;
 using AtomicArt.Desktop.Tests.Services;
 using AtomicArt.Tests.Common;
+using AtomicArt.Tests.Common.Generation;
 
 namespace AtomicArt.Desktop.Tests.Services.Localization;
 
@@ -450,6 +451,23 @@ public sealed class LocalizationServiceTests : IDisposable
         }
 
         keys.UnionWith(LocalCodexTestFactory.CreateSkillCatalog().Skills.Select(skill => skill.LocalizationKey));
+
+        foreach (GenerationModelMetadataDto model in ApiModelMetadataTestCatalog.LoadCatalog().Models)
+        {
+            foreach (GenerationModelParameterMetadataDto parameter in model.Parameters ?? Array.Empty<GenerationModelParameterMetadataDto>())
+            {
+                if (parameter.Presentation is { } presentation)
+                {
+                    keys.Add(presentation.LabelLocalizationKey);
+                    keys.UnionWith(presentation.ValueLocalizationKeys?.Values ?? Enumerable.Empty<string>());
+                }
+            }
+
+            foreach (GenerationModelThinkingLevelMetadataDto level in model.Thinking?.Levels ?? Array.Empty<GenerationModelThinkingLevelMetadataDto>())
+            {
+                keys.Add(level.LocalizationKey);
+            }
+        }
 
         return keys;
     }

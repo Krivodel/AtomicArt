@@ -14,6 +14,7 @@ internal sealed class RecordingAttachedImageCodec : IAttachedImageCodec
         BitmapHeight,
         SKAlphaType.Opaque);
     public int DecodeCallCount { get; private set; }
+    public SKColor? FillColor { get; init; }
     public List<(AttachedImageEncodingFormat Format, AttachedImageCompressionEffort Effort)> LosslessCalls { get; } = [];
     public List<(AttachedImageEncodingFormat Format, int Quality)> LossyCalls { get; } = [];
     public List<SKSizeI> ResizeCalls { get; } = [];
@@ -35,11 +36,18 @@ internal sealed class RecordingAttachedImageCodec : IAttachedImageCodec
         ct.ThrowIfCancellationRequested();
         DecodeCallCount++;
 
-        return new SKBitmap(
+        SKBitmap bitmap = new(
             BitmapWidth,
             BitmapHeight,
             SKColorType.Rgba8888,
             ImageInfo.AlphaType);
+
+        if (FillColor is SKColor color)
+        {
+            bitmap.Erase(color);
+        }
+
+        return bitmap;
     }
 
     public byte[]? EncodeLosslessly(

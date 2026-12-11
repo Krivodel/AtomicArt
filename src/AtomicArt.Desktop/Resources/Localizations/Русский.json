@@ -213,6 +213,7 @@
         "Connection": "Подключение",
         "Models": "Модели",
         "Appearance": "Интерфейс",
+        "References": "Референсы",
         "StorageAndPerformance": "Прочее"
       },
       "Connection": {
@@ -271,6 +272,9 @@
       },
       "SaveReferences": {
         "Label": "Сохранять референсы"
+      },
+      "ReferenceCompressionFormats": {
+        "Label": "Разрешённые форматы сжатия"
       },
       "DataRoot": {
         "Label": "Папка сохранений",

@@ -213,6 +213,7 @@
         "Connection": "Connection",
         "Models": "Models",
         "Appearance": "Interface",
+        "References": "References",
         "StorageAndPerformance": "Other"
       },
       "Connection": {
@@ -271,6 +272,9 @@
       },
       "SaveReferences": {
         "Label": "Save references"
+      },
+      "ReferenceCompressionFormats": {
+        "Label": "Allowed compression formats"
       },
       "DataRoot": {
         "Label": "Save folder",

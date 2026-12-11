@@ -31,6 +31,10 @@ public static class SettingsSections
         "appearance",
         SettingsLocalizationKeys.Sections.Appearance,
         200);
+    public static SettingsSection References { get; } = new SettingsSection(
+        "references",
+        SettingsLocalizationKeys.Sections.References,
+        250);
     public static SettingsSection StorageAndPerformance { get; } = new SettingsSection(
         "storage-and-performance",
         SettingsLocalizationKeys.Sections.StorageAndPerformance,

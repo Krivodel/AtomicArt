@@ -309,6 +309,7 @@ public sealed class DependencyInjectionTests
                 typeof(ImageViewerWindowLimitSettingViewModel),
                 typeof(GenerationNotificationsSettingViewModel),
                 typeof(BooleanSettingViewModel),
+                typeof(ReferenceCompressionFormatsSettingViewModel),
                 typeof(GenerationModelVisibilitySettingViewModel),
                 typeof(LocalCodexSettingViewModel),
                 typeof(LanguageSettingViewModel),
@@ -599,19 +600,47 @@ public sealed class DependencyInjectionTests
         ISettingsStateService state = provider.GetRequiredService<ISettingsStateService>();
         SaveReferencesSettingDefinition definition = provider.GetRequiredService<ISettingsDefinitionCatalog>()
             .GetRequired<SaveReferencesSettingDefinition>();
-        ISettingItemViewModel[] storageSettings = provider.GetRequiredService<ISettingsItemViewModelProvider>()
-            .CreateSettings().Where(setting => setting.Section == SettingsSections.StorageAndPerformance)
+        ISettingItemViewModel[] referenceSettings = provider.GetRequiredService<ISettingsItemViewModelProvider>()
+            .CreateSettings().Where(setting => setting.Section == SettingsSections.References)
             .OrderBy(setting => setting.Order).ToArray();
-        using BooleanSettingViewModel editor = storageSettings[1].Should().BeOfType<BooleanSettingViewModel>().Subject;
+        using BooleanSettingViewModel editor = referenceSettings[0].Should().BeOfType<BooleanSettingViewModel>().Subject;
         bool wasEnabled = runtime.CurrentValue;
 
         await state.ApplySavedSettingsAsync(CancellationToken.None);
 
         wasEnabled.Should().BeTrue();
-        storageSettings.Select(setting => setting.Key).Should().Equal(
-            DataRootSettingDefinition.KeyValue, definition.Key, GpuResourceCacheSettingDefinition.SettingKey);
+        referenceSettings.Select(setting => setting.Key).Should().Equal(
+            definition.Key, ReferenceCompressionFormatsSettingDefinition.KeyValue);
         runtime.CurrentValue.Should().BeFalse();
         editor.IsChecked.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task AddDesktopServices_WithReferenceFormats_RestoresSelectionAndPlacesBothSettingsInReferences()
+    {
+        SettingsState saved = SettingsState.FromValues(new Dictionary<string, string>
+        {
+            [ReferenceCompressionFormatsSettingDefinition.KeyValue] = "[\"image/png\"]",
+            [SaveReferencesSettingDefinition.KeyValue] = "false"
+        });
+        ServiceCollection services = DependencyInjectionTests.CreateServices();
+        services.AddSingleton<IAppStateStore>(new StubAppStateStore(saved));
+        services.AddSingleton<IUiThreadDispatcher>(new ImmediateUiThreadDispatcher());
+        using ServiceProvider provider = services.BuildServiceProvider();
+        using SettingsViewModel settings = provider.GetRequiredService<SettingsViewModel>();
+
+        await provider.GetRequiredService<ISettingsStateService>().ApplySavedSettingsAsync(CancellationToken.None);
+
+        settings.Settings.Where(setting => setting.Section == SettingsSections.References).Select(setting => setting.Key)
+            .Should().Equal(SaveReferencesSettingDefinition.KeyValue, ReferenceCompressionFormatsSettingDefinition.KeyValue);
+        settings.Settings.Where(setting => setting.Section == SettingsSections.StorageAndPerformance)
+            .Should().NotContain(setting => setting.Key == SaveReferencesSettingDefinition.KeyValue);
+        ReferenceCompressionFormatsSettingViewModel editor = settings.Settings.OfType<ReferenceCompressionFormatsSettingViewModel>().Single();
+        editor.Options.Where(option => option.IsAllowed).Should().ContainSingle()
+            .Which.ContentType.Should().Be(GenerationImageContentTypes.Png);
+        provider.GetRequiredService<ReferenceCompressionFormatsSetting>().AllowedContentTypes
+            .Should().Equal(GenerationImageContentTypes.Png);
+        provider.GetRequiredService<SaveReferencesSetting>().CurrentValue.Should().BeFalse();
     }
 
     [Fact]

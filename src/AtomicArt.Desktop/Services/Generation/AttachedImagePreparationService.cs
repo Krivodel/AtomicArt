@@ -6,6 +6,7 @@ using Avalonia.Media.Imaging;
 using SkiaSharp;
 
 using AtomicArt.Contracts.Generation;
+using AtomicArt.Desktop.Services.Settings;
 
 namespace AtomicArt.Desktop.Services.Generation;
 
@@ -21,6 +22,7 @@ public sealed class AttachedImagePreparationService :
     private readonly AttachedImagePreparationConcurrencyLimiter _concurrencyLimiter;
     private readonly ILogger<AttachedImagePreparationService> _logger;
     private readonly AttachedImagePreparationPlanner _planner;
+    private readonly ReferenceCompressionFormatsSetting _compressionFormats;
     private readonly int _lossyQualitySearchSteps;
     private readonly double _maximumLosslessCandidateRatio;
     private readonly int _maximumLossyQuality;
@@ -34,7 +36,8 @@ public sealed class AttachedImagePreparationService :
         AttachedImagePreparationConcurrencyLimiter concurrencyLimiter,
         ILogger<AttachedImagePreparationService> logger,
         AttachedImagePreparationPlanner planner,
-        IOptions<GenerationClientOptions> options)
+        IOptions<GenerationClientOptions> options,
+        ReferenceCompressionFormatsSetting compressionFormats)
     {
         ArgumentNullException.ThrowIfNull(signatureValidator);
         ArgumentNullException.ThrowIfNull(formatRegistry);
@@ -43,6 +46,7 @@ public sealed class AttachedImagePreparationService :
         ArgumentNullException.ThrowIfNull(logger);
         ArgumentNullException.ThrowIfNull(planner);
         ArgumentNullException.ThrowIfNull(options);
+        _compressionFormats = compressionFormats ?? throw new ArgumentNullException(nameof(compressionFormats));
 
         _signatureValidator = signatureValidator;
         _formatRegistry = formatRegistry;
@@ -81,6 +85,13 @@ public sealed class AttachedImagePreparationService :
                 totalStopwatch.ElapsedMilliseconds);
 
             return image;
+        }
+
+        selectedModel = RestrictOutputFormats(selectedModel, image.ContentType);
+
+        if (selectedModel.SupportedAttachmentContentTypes.Count == 0)
+        {
+            return null;
         }
 
         AttachedImageCodecInfo? imageInfo = await Task.Run(
@@ -137,6 +148,13 @@ public sealed class AttachedImagePreparationService :
         ArgumentException.ThrowIfNullOrWhiteSpace(fileName);
         ArgumentNullException.ThrowIfNull(bitmap);
         ArgumentNullException.ThrowIfNull(selectedModel);
+        selectedModel = RestrictOutputFormats(selectedModel, GenerationImageContentTypes.Png);
+
+        if (selectedModel.SupportedAttachmentContentTypes.Count == 0)
+        {
+            return null;
+        }
+
         await _concurrencyLimiter.WaitAsync(ct).ConfigureAwait(false);
 
         try
@@ -164,6 +182,22 @@ public sealed class AttachedImagePreparationService :
         {
             _concurrencyLimiter.Release();
         }
+    }
+
+    private ImageModelOption RestrictOutputFormats(ImageModelOption selectedModel, string sourceContentType)
+    {
+        IReadOnlySet<string> allowed = _compressionFormats.AllowedContentTypes;
+        IEnumerable<string> outputTypes = allowed.Count == 0
+            ? ReferenceCompressionFormatsSettingDefinition.Formats
+                .Where(format => string.Equals(format.ContentType, sourceContentType, StringComparison.OrdinalIgnoreCase))
+                .Select(format => format.ContentType)
+            : allowed;
+
+        return selectedModel with
+        {
+            SupportedAttachmentContentTypes = selectedModel.SupportedAttachmentContentTypes
+                .Where(contentType => outputTypes.Contains(contentType, StringComparer.OrdinalIgnoreCase)).ToArray()
+        };
     }
 
     private AttachedImageDto? Prepare(
@@ -211,6 +245,20 @@ public sealed class AttachedImagePreparationService :
         CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
+
+        if (Supports(selectedModel, GenerationImageContentTypes.Jpeg)
+            && !Supports(selectedModel, GenerationImageContentTypes.Webp))
+        {
+            using SKPixmap pixels = sourceBitmap.PeekPixels();
+
+            if (pixels.ComputeIsOpaque())
+            {
+                imageInfo = imageInfo with { AlphaType = SKAlphaType.Opaque };
+            }
+
+            ct.ThrowIfCancellationRequested();
+        }
+
         SKSizeI sourceSize = new(imageInfo.Width, imageInfo.Height);
         int maximumDimension = ResolveLosslessFormat(selectedModel)
                                == AttachedImageEncodingFormat.Webp
@@ -243,6 +291,7 @@ public sealed class AttachedImagePreparationService :
                 fileName,
                 sourceBitmap,
                 selectedModel,
+                imageInfo.AlphaType,
                 shouldTryLossless,
                 ct);
         }
@@ -265,6 +314,7 @@ public sealed class AttachedImagePreparationService :
             fileName,
             workingBitmap,
             selectedModel,
+            imageInfo.AlphaType,
             false,
             ct);
     }
@@ -273,6 +323,7 @@ public sealed class AttachedImagePreparationService :
         string fileName,
         SKBitmap sourceBitmap,
         ImageModelOption selectedModel,
+        SKAlphaType alphaType,
         bool shouldTryLossless,
         CancellationToken ct)
     {
@@ -291,7 +342,7 @@ public sealed class AttachedImagePreparationService :
 
         AttachedImageEncodingFormat? lossyFormat = ResolveLossyFormat(
             selectedModel,
-            sourceBitmap.AlphaType);
+            alphaType);
 
         if (lossyFormat is not null)
         {
@@ -391,7 +442,7 @@ public sealed class AttachedImagePreparationService :
 
         AttachedImageEncodingFormat? lossyFormat = ResolveLossyFormat(
             selectedModel,
-            sourceBitmap.AlphaType);
+            imageInfo.AlphaType);
 
         if (lossyFormat is not null)
         {

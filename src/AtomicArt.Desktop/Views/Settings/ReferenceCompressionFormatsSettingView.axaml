@@ -1,0 +1,31 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="using:AtomicArt.Desktop.Controls.Settings"
+             xmlns:settings="using:AtomicArt.Desktop.ViewModels.Settings"
+             x:Class="AtomicArt.Desktop.Views.Settings.ReferenceCompressionFormatsSettingView"
+             x:DataType="settings:ReferenceCompressionFormatsSettingViewModel">
+    <Border Padding="0,16,0,0"
+            BorderBrush="{StaticResource MetadataDividerBrush}"
+            BorderThickness="0,1,0,0">
+        <controls:SettingItemControl>
+            <controls:SettingItemControl.Editor>
+                <ItemsControl Margin="0,12,0,0"
+                              IsEnabled="{Binding !IsLoading}"
+                              ItemsSource="{Binding Options}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel ItemSpacing="30"
+                                       LineSpacing="12" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="settings:ReferenceCompressionFormatOptionViewModel">
+                            <CheckBox Content="{Binding DisplayName}"
+                                      IsChecked="{Binding IsAllowed, Mode=TwoWay}" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </controls:SettingItemControl.Editor>
+        </controls:SettingItemControl>
+    </Border>
+</UserControl>

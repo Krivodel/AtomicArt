@@ -10,11 +10,12 @@ using AtomicArt.Contracts.Generation;
 using AtomicArt.Desktop.Services;
 using AtomicArt.Desktop.Services.Dlss5;
 using AtomicArt.Desktop.Services.Generation;
+using AtomicArt.Desktop.Services.Settings;
 using AtomicArt.Desktop.Tests.Common;
 
 namespace AtomicArt.Desktop.Tests.Services.Generation;
 
-public sealed class AttachedImagePreparationServiceTests : DesktopControlTestBase
+public sealed partial class AttachedImagePreparationServiceTests : DesktopControlTestBase
 {
     private const int SourceWidth = 192;
     private const int SourceHeight = 144;
@@ -34,8 +35,10 @@ public sealed class AttachedImagePreparationServiceTests : DesktopControlTestBas
         result?.Content.Should().BeSameAs(content);
     }
 
-    [Fact]
-    public async Task PrepareBitmapAsync_WithAvaloniaBitmap_SkipsEncodedImageDecoding()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PrepareBitmapAsync_WithAvaloniaBitmap_SkipsEncodedImageDecoding(bool allowConversion)
     {
         await DispatchAsync(async () =>
         {
@@ -47,7 +50,14 @@ public sealed class AttachedImagePreparationServiceTests : DesktopControlTestBas
                 LosslessEncoder = _ => new byte[90]
             };
             ImageModelOption selectedModel = CreateModel(100);
-            AttachedImagePreparationService service = CreateService(codec);
+            ReferenceCompressionFormatsSetting formats = new();
+
+            if (!allowConversion)
+            {
+                formats.SetAllowedFormats(Array.Empty<string>());
+            }
+
+            AttachedImagePreparationService service = CreateService(codec, formats);
 
             AttachedImageDto? result = await service.PrepareBitmapAsync(
                 "source.png",
@@ -59,7 +69,7 @@ public sealed class AttachedImagePreparationServiceTests : DesktopControlTestBas
             codec.DecodeCallCount.Should().Be(0);
             codec.LosslessCalls.Should().ContainSingle()
                 .Which.Should().Be((
-                    AttachedImageEncodingFormat.Webp,
+                    allowConversion ? AttachedImageEncodingFormat.Webp : AttachedImageEncodingFormat.Png,
                     AttachedImageCompressionEffort.Fast));
         });
     }
@@ -341,7 +351,8 @@ public sealed class AttachedImagePreparationServiceTests : DesktopControlTestBas
     }
 
     private static AttachedImagePreparationService CreateService(
-        IAttachedImageCodec? codec = null)
+        IAttachedImageCodec? codec = null,
+        ReferenceCompressionFormatsSetting? compressionFormats = null)
     {
         IOptions<GenerationClientOptions> options =
             TestApiConfiguration.CreateGenerationOptionsWrapper();
@@ -354,7 +365,8 @@ public sealed class AttachedImagePreparationServiceTests : DesktopControlTestBas
             new AttachedImagePreparationConcurrencyLimiter(options),
             NullLogger<AttachedImagePreparationService>.Instance,
             new AttachedImagePreparationPlanner(options),
-            options);
+            options,
+            compressionFormats ?? new ReferenceCompressionFormatsSetting());
     }
 
     private static RecordingAttachedImageCodec CreateOversizedLosslessCodec(

@@ -14,6 +14,7 @@ using Moq;
 using Xunit;
 
 using AtomicArt.Desktop.Behaviors;
+using AtomicArt.Desktop.Tests.Common;
 using AtomicArt.Desktop.Controls.Overlays;
 using AtomicArt.Desktop.Services;
 using AtomicArt.Desktop.Services.Settings;
@@ -106,6 +107,62 @@ public sealed class SettingsOverlayViewTests : AnimatedGalleryControlTestBase
                 (input.TranslatePoint(new Point(input.Bounds.Width, 0d), limitTrack)?.X)
                     .Should().BeInRange(-20d, 0d);
             });
+        });
+    }
+
+    [Theory]
+    [InlineData(1024d)]
+    [InlineData(670d)]
+    public async Task References_WhenShown_KeepsCompactCheckboxesAndSavesChanges(double width)
+    {
+        await DispatchAsync(async () =>
+        {
+            ReferenceCompressionFormatsSetting runtime = new();
+            Mock<ISettingsStateService> state = new();
+            state.Setup(service => service.SaveValueAsync(It.IsAny<ISettingsDefinition>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .Returns(Task.CompletedTask);
+            using ReferenceCompressionFormatsSettingViewModel formats = new(new ReferenceCompressionFormatsSettingDefinition(),
+                runtime, state.Object, new TestViewModelErrorHandler(), TestLocalizationTextProvider.Russian);
+            using BooleanSettingViewModel save = new(new SaveReferencesSettingDefinition(),
+                new SaveReferencesSetting(new BooleanSettingValueConverter()), state.Object, new BooleanSettingValueConverter(),
+                new TestViewModelErrorHandler(), TestLocalizationTextProvider.Russian);
+            using SettingsViewModel viewModel = CreateSettingsViewModel(new ISettingItemViewModel[]
+            {
+                CreateSetting(SettingsSections.Connection), CreateSetting(SettingsSections.Models),
+                CreateSetting(SettingsSections.Appearance), save, formats, CreateSetting(SettingsSections.StorageAndPerformance)
+            }, TestLocalizationTextProvider.Russian);
+            viewModel.SelectedGroup = viewModel.Groups.Single(group => group.Blocks.Any(block => block.Settings.Contains(formats)));
+            SettingsOverlayView view = new() { DataContext = viewModel };
+            view.DataTemplates.Add(new FuncDataTemplate<BooleanSettingViewModel>((_, _) => new BooleanSettingView()));
+            view.DataTemplates.Add(new FuncDataTemplate<ReferenceCompressionFormatsSettingViewModel>((_, _) => new ReferenceCompressionFormatsSettingView()));
+            Window window = Show(view, width, 768d);
+
+            try
+            {
+                CheckBox[] checkBoxes = view.GetVisualDescendants().OfType<CheckBox>()
+                    .Where(checkBox => checkBox.DataContext is ReferenceCompressionFormatOptionViewModel).ToArray();
+                checkBoxes.Select(checkBox => checkBox.Content).Should().Equal("PNG", "JPEG", "WebP");
+                double[] tops = checkBoxes.Select(checkBox => checkBox.TranslatePoint(default, view)?.Y ?? -1d).ToArray();
+                tops.Should().OnlyContain(top => Math.Abs(top - tops[0]) < 1d);
+                checkBoxes.Should().OnlyContain(checkBox => checkBox.IsChecked == true && checkBox.IsEffectivelyVisible);
+                checkBoxes.Last().TranslatePoint(new Point(checkBoxes.Last().Bounds.Width, 0d), view)?.X
+                    .Should().BeLessThan(view.Bounds.Width);
+                viewModel.Groups.Should().HaveCount(5);
+                GetVisibleSettingLabel(view.GetVisualDescendants().OfType<ReferenceCompressionFormatsSettingView>().Single())
+                    .Text.Should().Be("Разрешённые форматы сжатия");
+
+                CheckBoxTestInput.Click(window, checkBoxes[2], "label");
+                await (formats.SaveCommand.ExecutionTask ?? Task.CompletedTask);
+
+                runtime.AllowedContentTypes.Should().NotContain("image/webp");
+                state.Verify(service => service.SaveValueAsync(It.IsAny<ReferenceCompressionFormatsSettingDefinition>(),
+                    It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+
+            }
+            finally
+            {
+                window.Close();
+            }
         });
     }
 
@@ -269,12 +326,13 @@ public sealed class SettingsOverlayViewTests : AnimatedGalleryControlTestBase
         });
     }
 
-    private static SettingsViewModel CreateSettingsViewModel(IReadOnlyList<ISettingItemViewModel> settings)
+    private static SettingsViewModel CreateSettingsViewModel(IReadOnlyList<ISettingItemViewModel> settings,
+        TestLocalizationTextProvider? textProvider = null)
     {
         Mock<ISettingsItemViewModelProvider> provider = new();
         provider.Setup(source => source.CreateSettings()).Returns(settings);
         return new SettingsViewModel(
-            provider.Object, TestLocalizationTextProvider.Default, new WeakReferenceMessenger());
+            provider.Object, textProvider ?? TestLocalizationTextProvider.Default, new WeakReferenceMessenger());
     }
 
     private static ISettingItemViewModel CreateSetting(SettingsSection section)
