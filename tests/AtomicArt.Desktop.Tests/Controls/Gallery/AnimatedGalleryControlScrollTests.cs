@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Media;
 using FluentAssertions;
 using Xunit;
@@ -21,6 +22,30 @@ public sealed class AnimatedGalleryControlScrollTests : AnimatedGalleryControlTe
     private const double OffsetTolerance = 0.001d;
     private const double TransparentBottomFadeOffset = 1d;
     private const double ExpectedGalleryWheelMultiplier = 192d;
+
+    [Fact]
+    public void MiddleClick_OverAGalleryCard_StartsGlobalAutoscroll()
+    {
+        Dispatch(() =>
+        {
+            AnimatedGalleryControl control = CreatePopulatedControl(CreateItems());
+
+            Show(control, 560d, 640d, window =>
+            {
+                GenerationCardControl card = GetGalleryPanel(control).Children.OfType<GenerationCardControl>().First();
+                Point origin = card.TranslatePoint(new Point(card.Bounds.Width / 2d, card.Bounds.Height / 4d), window)
+                    ?? throw new InvalidOperationException("Gallery card is not attached.");
+
+                window.MouseDown(origin, MouseButton.Middle);
+
+                MiddleClickScrollSession session = MiddleClickScrollBehavior.GetSession(window)
+                    ?? throw new InvalidOperationException("Gallery autoscroll did not start.");
+                session.Contains(GetGalleryScrollViewer(control)).Should().BeTrue();
+                session.Dispose();
+                window.MouseUp(origin, MouseButton.Middle);
+            });
+        });
+    }
 
     [Fact]
     public void GalleryScrollViewer_WhenCreated_UsesDoubleWheelStep()

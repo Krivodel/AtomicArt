@@ -91,6 +91,11 @@ internal sealed class SmoothScrollState
         }
     }
 
+    internal void InterruptScroll()
+    {
+        Complete();
+    }
+
     internal void Stop()
     {
         if (_isDisposed)

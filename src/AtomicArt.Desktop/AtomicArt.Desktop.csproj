@@ -32,6 +32,7 @@
     <AvaloniaResource Include="Assets\DropIcon.png" />
     <AvaloniaResource Include="Assets\TransparencyCheckerboard.png" />
     <AvaloniaResource Include="Assets\Notification.mp3" />
+    <AvaloniaResource Include="Assets\AutoScroll\*" />
   </ItemGroup>
 
   <ItemGroup>

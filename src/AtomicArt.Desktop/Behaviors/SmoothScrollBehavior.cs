@@ -97,6 +97,12 @@ public static class SmoothScrollBehavior
         SmoothScrollBehavior.GetState(scrollViewer)?.InterruptScrollToEnd();
     }
 
+    internal static void InterruptScroll(ScrollViewer scrollViewer)
+    {
+        ArgumentNullException.ThrowIfNull(scrollViewer);
+        SmoothScrollBehavior.GetState(scrollViewer)?.InterruptScroll();
+    }
+
     internal static bool HasState(ScrollViewer scrollViewer)
     {
         ArgumentNullException.ThrowIfNull(scrollViewer);
