@@ -63,6 +63,7 @@ public sealed class GenerationChatMessageViewModelTests
         GenerationChatMessage message = new(true, string.Empty, new DateTime(2026, 12, 10), Array.Empty<GenerationReference>());
         using GenerationChatMessageViewModel viewModel = CreateViewModel(message);
         Guid id = Guid.Parse("11111111-1111-1111-1111-111111111111");
+        viewModel.ResponseId = id;
         viewModel.AddPendingImage(id);
         GenerationReference[] images = Enumerable.Range(0, 3)
             .Select(index => new GenerationReference(new string((char)('a' + index), 64), $"{index}.png", "image/png")).ToArray();
@@ -78,6 +79,7 @@ public sealed class GenerationChatMessageViewModelTests
             ?? throw new InvalidOperationException();
         restored.Messages.Single().Images.Should().Equal(images);
         restored.Messages.Single().Text.Should().Be("Three images");
+        restored.Messages.Single().ResponseId.Should().Be(id);
     }
 
     [Theory]

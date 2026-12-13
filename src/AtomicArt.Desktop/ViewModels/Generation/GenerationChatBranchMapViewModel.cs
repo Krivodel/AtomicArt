@@ -67,8 +67,8 @@ public sealed partial class GenerationChatBranchMapViewModel : ObservableObject,
         _selectingCard = null;
         _anchorCard = cards.FirstOrDefault(card => card.Id == anchorId);
         _currentCard = cards.FirstOrDefault(card => card.Id == currentId);
-        _anchorId = _anchorCard is null ? anchorId : GenerationChatIdentity.GetConversationId(_anchorCard);
-        _currentId = _currentCard is null ? currentId : GenerationChatIdentity.GetConversationId(_currentCard);
+        _anchorId = _anchorCard is null ? anchorId : GenerationChatIdentity.GetResponseId(_anchorCard);
+        _currentId = _currentCard is null ? currentId : GenerationChatIdentity.GetResponseId(_currentCard);
         _histories.Clear();
         IsComposerOpen = false;
         SelectedNode = null;
@@ -82,8 +82,8 @@ public sealed partial class GenerationChatBranchMapViewModel : ObservableObject,
         ArgumentNullException.ThrowIfNull(cards);
         _historyLoad?.Cancel();
         _cards = cards;
-        _anchorId = _anchorCard is null ? _anchorId : GenerationChatIdentity.GetConversationId(_anchorCard);
-        _currentId = _currentCard is null ? _currentId : GenerationChatIdentity.GetConversationId(_currentCard);
+        _anchorId = _anchorCard is null ? _anchorId : GenerationChatIdentity.GetResponseId(_anchorCard);
+        _currentId = _currentCard is null ? _currentId : GenerationChatIdentity.GetResponseId(_currentCard);
         RebuildNodes();
 
         if (Nodes.All(node => node.IsDeleted))
@@ -104,7 +104,7 @@ public sealed partial class GenerationChatBranchMapViewModel : ObservableObject,
         }
 
         _currentCard = card;
-        _currentId = GenerationChatIdentity.GetConversationId(card);
+        _currentId = GenerationChatIdentity.GetResponseId(card);
         Refresh(_cards);
     }
 
@@ -117,7 +117,7 @@ public sealed partial class GenerationChatBranchMapViewModel : ObservableObject,
     {
         ArgumentNullException.ThrowIfNull(card);
 
-        if (IsOpen && Nodes.FirstOrDefault(node => node.Id == GenerationChatIdentity.GetConversationId(card)) is { } node)
+        if (IsOpen && Nodes.FirstOrDefault(node => node.Id == GenerationChatIdentity.GetResponseId(card)) is { } node)
         {
             SelectedNode = node;
             IsComposerOpen = true;
@@ -161,7 +161,7 @@ public sealed partial class GenerationChatBranchMapViewModel : ObservableObject,
         IReadOnlyList<GenerationItemViewModel> cards, Guid anchorId, Guid? currentId)
     {
         GenerationItemViewModel[] supported = cards.Where(card => card.SupportsChat).ToArray();
-        Dictionary<Guid, GenerationItemViewModel> byId = supported.GroupBy(GenerationChatIdentity.GetConversationId)
+        Dictionary<Guid, GenerationItemViewModel> byId = supported.GroupBy(GenerationChatIdentity.GetResponseId)
             .ToDictionary(group => group.Key, group => group.OrderByDescending(card => card.CreatedAtUtc)
                 .ThenByDescending(card => card.CompletedAtUtc).First());
         _routes = GenerationChatBranchRoutes.Build(supported, _histories);
@@ -171,7 +171,7 @@ public sealed partial class GenerationChatBranchMapViewModel : ObservableObject,
         foreach (GenerationItemViewModel card in byId.Values.OrderBy(card => card.CreatedAtUtc)
             .ThenBy(card => card.ChatGroup?.VariantOrdinal).ThenBy(card => card.Id))
         {
-            adjacent.TryAdd(GenerationChatIdentity.GetConversationId(card), new List<Guid>());
+            adjacent.TryAdd(GenerationChatIdentity.GetResponseId(card), new List<Guid>());
 
             Guid[] route = GetRoute(card);
 

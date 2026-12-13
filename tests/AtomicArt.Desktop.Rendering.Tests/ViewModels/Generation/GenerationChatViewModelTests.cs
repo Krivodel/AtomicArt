@@ -1079,6 +1079,16 @@ public sealed partial class GenerationChatViewModelTests : DesktopControlTestBas
         {
             GenerationChatResult result = textOnly ? new GenerationChatResult(text, null) { IsTextReply = true } : CreateResult(text);
             result = result with { ResponseId = batch.Runs[index].Id, ConversationId = batch.Runs[index].ConversationId ?? batch.Runs[index].Id };
+            GenerationItemViewModel card = AddPendingCard(batch, index);
+            GenerationItemDto item = new(batch.Runs[index].Id, card.ModelId, card.ModelDisplayName, card.Prompt,
+                card.AspectRatio, card.Resolution, card.CreatedAtUtc, GenerationItemStatus.Generated, null);
+            card.UpdateFromResult(item, null, null, result);
+
+            return result;
+        }
+
+        public GenerationItemViewModel AddPendingCard(GenerationChatBatch batch, int index = 0)
+        {
             GenerationItemDto item = GenerationItemDtoTestFactory.Create(
                 id: batch.Runs[index].Id, prompt: batch.UserMessage.Text, imagePath: null) with
             {
@@ -1094,9 +1104,8 @@ public sealed partial class GenerationChatViewModelTests : DesktopControlTestBas
             GenerationItemViewModel card = GenerationItemViewModel.CreatePlaceholder(start, batch.Runs[index].Id, index,
                 item.CreatedAtUtc, GenerationItemStatusDescriptorRegistryTestFactory.Create(), TestLocalizationTextProvider.Default);
             _items.AddPlaceholders(new GenerationItemViewModel[] { card });
-            card.UpdateFromResult(item, null, null, result);
 
-            return result;
+            return card;
         }
 
         public async Task<GenerationChatResult> AddResultCardsAsync(GenerationChatBatch batch, int index, int imageCount)

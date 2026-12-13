@@ -36,7 +36,7 @@ internal sealed partial class GenerationChatSessionViewModel
         GroupId = group.Id;
         _group = group with { Context = context };
         _restoredGroup = true;
-        _source = _gallery.Items.FirstOrDefault(card => GenerationChatIdentity.GetConversationId(card) == group.SourceCardId)
+        _source = _gallery.Items.FirstOrDefault(card => GenerationChatIdentity.GetResponseId(card) == _group.SourceCardId)
             ?? representative;
         GenerationChatHistory history = new(context.Messages.SkipLast(1).ToArray());
 
@@ -64,7 +64,7 @@ internal sealed partial class GenerationChatSessionViewModel
         if (_group is null && GroupId is Guid id && _source is { } source)
         {
             GenerationChatHistory context = new(history.Messages.Append(user).ToArray());
-            _group = new GenerationChatGroup(id, GenerationChatIdentity.GetConversationId(source), context.Id, context.ReferenceHashes)
+            _group = new GenerationChatGroup(id, GenerationChatIdentity.GetResponseId(source), context.Id, context.ReferenceHashes)
             {
                 Context = context,
                 CreatedAtUtc = user.CreatedAtUtc,

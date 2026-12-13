@@ -32,15 +32,22 @@ public sealed record GenerationChatHistory
         return new GenerationChatHistory(Array.AsReadOnly(Messages.Concat(turn).ToArray()), true, Guid.NewGuid());
     }
 
-    internal GenerationChatHistory ForCard(Guid cardId)
+    internal GenerationChatHistory ForCard(Guid cardId, Guid? responseId = null)
     {
-        if (Messages.LastOrDefault() is not { IsAssistant: true } last || last.SourceCardId == cardId)
+        if (Messages.LastOrDefault() is not { IsAssistant: true } last)
+        {
+            return this;
+        }
+
+        responseId ??= last.ResponseId;
+
+        if (last.SourceCardId == cardId && last.ResponseId == responseId)
         {
             return this;
         }
 
         GenerationChatMessage[] messages = Messages.ToArray();
-        messages[^1] = last with { SourceCardId = cardId };
+        messages[^1] = last with { SourceCardId = cardId, ResponseId = responseId };
 
         return new GenerationChatHistory(Array.AsReadOnly(messages), IncludesCardTurn, Guid.NewGuid());
     }

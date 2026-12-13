@@ -10,51 +10,59 @@ internal static class GenerationChatBranchRoutes
     internal static Dictionary<Guid, Guid[]> Build(
         IReadOnlyList<GenerationItemViewModel> cards, IReadOnlyDictionary<Guid, GenerationChatHistory> histories)
     {
-        Dictionary<Guid, Guid> conversations = [];
+        Dictionary<Guid, Guid> responses = [];
 
         foreach (GenerationItemViewModel card in cards)
         {
-            Guid conversationId = GenerationChatIdentity.GetConversationId(card);
-            conversations[card.Id] = conversationId;
-            conversations.TryAdd(GenerationChatIdentity.GetResponseId(card), conversationId);
+            Guid responseId = GenerationChatIdentity.GetResponseId(card);
+            responses[card.Id] = responseId;
+            responses.TryAdd(responseId, responseId);
         }
 
         return cards.ToDictionary(card => card.Id, card =>
         {
             (GenerationChatHistory? history, int end) = GetContext(card, histories);
 
-            return GetRoute(card, history, end).Select(id => conversations.GetValueOrDefault(id, id)).Distinct().ToArray();
+            return GetRoute(card, history, end).Select(id => responses.GetValueOrDefault(id, id)).Distinct().ToArray();
         });
     }
 
     internal static Guid[] GetRoute(GenerationItemViewModel card, GenerationChatHistory? history, int end)
     {
-        Guid[] declared = GetDeclaredRoute(card);
-        int missing = Math.Max(0, (end / MessagesPerTurn) - (declared.Length - 1));
-        List<Guid> ancestors = [];
+        List<Guid> route = GetDeclaredRoute(card).ToList();
+        Guid currentId = GenerationChatIdentity.GetResponseId(card);
+        int insertionIndex = 0;
 
-        for (int turn = 0; history is not null && turn < missing; turn++)
+        for (int index = 0; history is not null && index + 1 < end; index += MessagesPerTurn)
         {
-            int index = turn * MessagesPerTurn;
-
-            if (IsTurn(history, index) && history.Messages[index + 1].SourceCardId is Guid id
-                && id != Guid.Empty && !declared.Contains(id))
+            if (IsTurn(history, index) && GenerationChatIdentity.GetResponseId(history.Messages[index + 1]) is Guid id
+                && id != Guid.Empty && id != currentId)
             {
-                ancestors.Add(id);
+                int existingIndex = route.IndexOf(id);
+
+                if (existingIndex >= 0)
+                {
+                    insertionIndex = Math.Max(insertionIndex, existingIndex + 1);
+                }
+                else
+                {
+                    route.Insert(Math.Min(insertionIndex, route.Count - 1), id);
+                    insertionIndex++;
+                }
             }
         }
 
-        return ancestors.Concat(declared).Distinct().ToArray();
+        return route.ToArray();
     }
 
     internal static Guid[] GetDeclaredRoute(GenerationItemViewModel card)
     {
-        Guid conversationId = GenerationChatIdentity.GetConversationId(card);
+        Guid responseId = GenerationChatIdentity.GetResponseId(card);
 
         return (card.ChatGroup is { } group
             ? group.AncestorCardIds.Append(group.SourceCardId)
-            : Enumerable.Empty<Guid>()).Where(id => id != conversationId && id != Guid.Empty)
-            .Distinct().Append(conversationId).ToArray();
+            : Enumerable.Empty<Guid>()).Where(id => id != responseId && id != Guid.Empty)
+            .Distinct().Append(responseId).ToArray();
     }
 
     internal static (GenerationChatHistory? History, int End) GetContext(
@@ -81,7 +89,7 @@ internal static class GenerationChatBranchRoutes
 
         for (int index = 0; index + 1 < end; index += MessagesPerTurn)
         {
-            if (IsTurn(history, index) && history.Messages[index + 1].SourceCardId is Guid id && id != Guid.Empty)
+            if (IsTurn(history, index) && GenerationChatIdentity.GetResponseId(history.Messages[index + 1]) is Guid id && id != Guid.Empty)
             {
                 indexes.TryAdd(id, index);
             }
@@ -93,8 +101,8 @@ internal static class GenerationChatBranchRoutes
         {
             int index = end - ((declared.Length - 1 - turn) * MessagesPerTurn);
 
-            if (IsTurn(history, index) && (history.Messages[index + 1].SourceCardId is null
-                || history.Messages[index + 1].SourceCardId == declared[turn]))
+            if (IsTurn(history, index) && (GenerationChatIdentity.GetResponseId(history.Messages[index + 1]) is not Guid id
+                || id == declared[turn]))
             {
                 indexes.TryAdd(declared[turn], index);
             }

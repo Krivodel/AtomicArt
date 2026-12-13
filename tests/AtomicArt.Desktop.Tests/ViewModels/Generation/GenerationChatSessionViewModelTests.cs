@@ -38,7 +38,7 @@ public sealed class GenerationChatSessionViewModelTests
             new GenerationChatMessage(true, "Three objects", created, images) { SourceCardId = firstId }).ToArray(), true);
         GalleryItemState[] cards = images.Select((image, index) => GalleryItemStateTestFactory.CreateGenerated(
             id: GenerationImageIdentity.Create(firstId, index), imagePath: image.FileName,
-            chatHistory: history, chatResult: new GenerationChatResult("Three objects", image) { Images = images },
+            chatHistory: history, chatResult: new GenerationChatResult("Three objects", image) { Images = images, ResponseId = firstId },
             chatGroup: group)).ToArray();
         using GalleryViewModel gallery = GalleryViewModelTestFactory.CreateViewModel();
         await gallery.RestoreStateAsync(cards, CancellationToken.None);

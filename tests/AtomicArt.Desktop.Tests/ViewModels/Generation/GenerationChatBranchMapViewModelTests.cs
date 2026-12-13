@@ -268,11 +268,13 @@ public sealed partial class GenerationChatBranchMapViewModelTests
     }
 
     internal static GenerationItemViewModel CreateCard(
-        Guid id, Guid? parent = null, GenerationChatGroup? group = null, Guid? chatId = null)
+        Guid id, Guid? parent = null, GenerationChatGroup? group = null, Guid? chatId = null,
+        GenerationChatResult? result = null, GenerationChatHistory? history = null)
     {
         GalleryItemState state = GalleryItemStateTestFactory.CreateGenerated(id: id, imagePath: null,
             prompt: $"Prompt {id}", modelId: LocalCodexImageModel.Id,
-            chatGroup: group ?? (parent is Guid sourceId ? CreateGroup(sourceId) : null), chatId: chatId);
+            chatGroup: group ?? (parent is Guid sourceId ? CreateGroup(sourceId) : null), chatId: chatId,
+            chatResult: result, chatHistory: history);
 
         return GenerationItemViewModel.Restore(state, null, null,
             GenerationItemStatusDescriptorRegistryTestFactory.Create(), TestLocalizationTextProvider.Default);

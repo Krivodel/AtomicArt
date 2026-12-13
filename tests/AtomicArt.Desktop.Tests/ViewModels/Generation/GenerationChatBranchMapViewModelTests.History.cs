@@ -30,7 +30,7 @@ public sealed partial class GenerationChatBranchMapViewModelTests
             new(true, $"Historical reply {index}", timestamp, index == 2
                 ? Array.Empty<GenerationReference>()
                 : new GenerationReference[] { new($"image-{index}", $"image-{index}.png", GenerationImageContentTypes.Png) })
-            { SourceCardId = ancestorsIds[index] }
+            { SourceCardId = ancestorsIds[index], ResponseId = ancestorsIds[index] }
         }).ToArray();
         GenerationChatMessage request = new(false, "Current request", timestamp.AddMinutes(5), Array.Empty<GenerationReference>());
         GenerationChatMessage reply = new(true, "Current reply", timestamp.AddMinutes(5).AddSeconds(20), Array.Empty<GenerationReference>());
@@ -94,7 +94,10 @@ public sealed partial class GenerationChatBranchMapViewModelTests
         {
             new(false, $"Request {index}", timestamp.AddMinutes(index), Array.Empty<GenerationReference>()),
             new(true, $"Reply {index}", timestamp, Array.Empty<GenerationReference>())
-            { SourceCardId = index == 0 ? RootId : index == 1 ? FirstId : SecondId }
+            {
+                SourceCardId = index == 0 ? RootId : index == 1 ? FirstId : SecondId,
+                ResponseId = index == 0 ? RootId : index == 1 ? FirstId : SecondId
+            }
         }).ToArray();
         GenerationItemViewModel root = CreateCard(RootId);
         root.CreatedAtUtc = timestamp;
@@ -132,7 +135,7 @@ public sealed partial class GenerationChatBranchMapViewModelTests
         {
             new(false, $"Request {index}", timestamp.AddMinutes(index), Array.Empty<GenerationReference>()),
             new(true, $"Reply {index}", timestamp, Array.Empty<GenerationReference>())
-            { SourceCardId = index == 0 ? UnrelatedId : RootId }
+            { SourceCardId = index == 0 ? UnrelatedId : RootId, ResponseId = index == 0 ? UnrelatedId : RootId }
         }).ToArray();
         GenerationItemViewModel current = CreateCard(FirstId, RootId);
         current.ChatHistory = new GenerationChatHistory(ancestors);

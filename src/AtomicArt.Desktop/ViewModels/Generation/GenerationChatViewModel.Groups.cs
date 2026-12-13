@@ -10,8 +10,8 @@ public sealed partial class GenerationChatViewModel
     [RelayCommand(CanExecute = nameof(CanReturn))]
     private Task ReturnToSourceAsync(CancellationToken ct)
     {
-        GenerationItemViewModel? source = _gallery?.Items.FirstOrDefault(card =>
-            GenerationChatIdentity.GetConversationId(card) == _active?.Group?.SourceCardId);
+        GenerationItemViewModel? source = _active?.Group is { } group ? _gallery?.Items.FirstOrDefault(card =>
+            GenerationChatIdentity.GetResponseId(card) == group.SourceCardId) : null;
 
         return source is null ? Task.CompletedTask : OpenAsync(source, ct);
     }
@@ -101,9 +101,17 @@ public sealed partial class GenerationChatViewModel
 
         Dictionary<Guid, GenerationChatGroupViewModel> links = [];
 
-        Guid sourceId = GenerationChatIdentity.GetConversationId(source);
+        Guid sourceId = GenerationChatIdentity.GetResponseId(source);
+        GenerationChatMessageViewModel? target = _active.Messages.LastOrDefault(message => message.IsAssistant
+            && message.HistoryResponseId == sourceId);
 
-        foreach (IGrouping<Guid, GenerationItemViewModel> cards in _gallery.Items.Where(card => card.ChatGroup?.SourceCardId == sourceId)
+        if (target is null)
+        {
+            return;
+        }
+
+        foreach (IGrouping<Guid, GenerationItemViewModel> cards in _gallery.Items.Where(card => card.ChatGroup is { } group
+                && group.SourceCardId == sourceId)
             .GroupBy(card => card.ChatGroup?.Id ?? Guid.Empty))
         {
             GenerationItemViewModel first = cards.OrderBy(card => card.CreatedAtUtc).First();
@@ -115,7 +123,8 @@ public sealed partial class GenerationChatViewModel
             }
         }
 
-        foreach (GenerationChatSessionViewModel session in _groups.Values.Where(session => session.Group?.SourceCardId == sourceId))
+        foreach (GenerationChatSessionViewModel session in _groups.Values.Where(session => session.Group is { } group
+            && group.SourceCardId == sourceId))
         {
             if (session.Group is { } group && session.HasGroupVariants)
             {
@@ -128,8 +137,7 @@ public sealed partial class GenerationChatViewModel
             }
         }
 
-        _active.Messages[^1].SetGroups(links.Values.OrderBy(link => link.Group.CreatedAtUtc)
-            .ThenBy(link => link.Group.Id).ToArray());
+        target.SetGroups(links.Values.OrderBy(link => link.Group.CreatedAtUtc).ThenBy(link => link.Group.Id).ToArray());
     }
 
     private void OnGroupChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)

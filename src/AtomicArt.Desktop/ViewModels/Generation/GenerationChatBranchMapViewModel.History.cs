@@ -20,7 +20,7 @@ public sealed partial class GenerationChatBranchMapViewModel
         {
             HashSet<Guid> restored = [];
             Dictionary<string, string?> paths = new(StringComparer.Ordinal);
-            List<GenerationItemViewModel> cards = Nodes.Select(node => node.Card).OfType<GenerationItemViewModel>()
+            List<GenerationItemViewModel> cards = GetHistoryCards()
                 .OrderByDescending(card => object.ReferenceEquals(card, _currentCard))
                 .ThenByDescending(card => object.ReferenceEquals(card, _anchorCard)).ToList();
             HashSet<GenerationItemViewModel> queued = cards.ToHashSet();
@@ -89,12 +89,7 @@ public sealed partial class GenerationChatBranchMapViewModel
                     restored.Add(node.Id);
                 }
 
-                if (deleted.Count == 0)
-                {
-                    break;
-                }
-
-                foreach (GenerationItemViewModel related in Nodes.Select(node => node.Card).OfType<GenerationItemViewModel>())
+                foreach (GenerationItemViewModel related in GetHistoryCards())
                 {
                     if (queued.Add(related))
                     {
@@ -113,6 +108,16 @@ public sealed partial class GenerationChatBranchMapViewModel
                 _historyLoad = null;
             }
         }
+    }
+
+    private IEnumerable<GenerationItemViewModel> GetHistoryCards()
+    {
+        GenerationItemViewModel[] visible = Nodes.Select(node => node.Card).OfType<GenerationItemViewModel>().ToArray();
+        HashSet<Guid> conversations = visible.Select(GenerationChatIdentity.GetConversationId).ToHashSet();
+
+        return visible.Concat(_cards.Where(card => card.SupportsChat
+                && conversations.Contains(GenerationChatIdentity.GetConversationId(card))))
+            .DistinctBy(GenerationChatIdentity.GetResponseId);
     }
 
     private static async Task<GenerationChatHistory> ReadHistoryAsync(

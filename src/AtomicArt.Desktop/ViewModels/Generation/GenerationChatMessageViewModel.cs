@@ -56,6 +56,8 @@ public sealed partial class GenerationChatMessageViewModel : AsyncOperationViewM
     public ICommand? RemoveAttachment => IsEditing ? RemoveReferenceCommand : null;
     public ICommand? ReorderAttachment => IsEditing ? MoveReferenceCommand : null;
 
+    internal Guid? HistoryResponseId => ResponseId ?? GenerationChatIdentity.GetResponseId(_message);
+
     private bool HasAvailableImageSlots => _images.Count < LocalCodexImageModel.Option.MaxAttachedImages;
     private bool CanPickImages => IsEditing && !IsLoading && HasAvailableImageSlots;
     private bool CanSave => IsEditing && !IsLoading;
@@ -308,6 +310,7 @@ public sealed partial class GenerationChatMessageViewModel : AsyncOperationViewM
         return _message with
         {
             Text = text,
+            ResponseId = ResponseId ?? _message.ResponseId,
             Images = references,
             Failed = failed
         };

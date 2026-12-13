@@ -5,28 +5,14 @@ namespace AtomicArt.Desktop.Services.Generation;
 
 internal static class GenerationChatIdentity
 {
-    private static readonly GenerationImageFileNamePolicy FileNames = new();
+    internal static Guid? GetResponseId(GenerationChatMessage message)
+    {
+        return message.ResponseId ?? message.SourceCardId;
+    }
 
     internal static Guid GetResponseId(IGalleryItemStateSource card)
     {
-        if (card.ChatResult?.ResponseId is Guid responseId)
-        {
-            return responseId;
-        }
-
-        if (card.CorrelationId is Guid pendingId)
-        {
-            return pendingId;
-        }
-
-        if (card.ChatResult?.Images is { Count: > 1 } && card.ImagePath is { } path
-            && FileNames.TryGetBatchIdForItem(Path.GetFileName(path), card.Id, out Guid batchId))
-        {
-            return batchId;
-        }
-
-        return card.ChatGroup is { } group && card.ChatResult?.Images is { Count: > 1 }
-            ? GenerationImageIdentity.Create(group.Id, group.VariantOrdinal) : card.Id;
+        return card.ChatResult?.ResponseId ?? card.CorrelationId ?? card.Id;
     }
 
     internal static Guid GetConversationId(IGalleryItemStateSource card)

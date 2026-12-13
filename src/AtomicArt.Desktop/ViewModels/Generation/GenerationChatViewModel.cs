@@ -25,7 +25,7 @@ public sealed partial class GenerationChatViewModel : AsyncOperationViewModel, I
     public double TextSize => _textSizes.CurrentTextSize;
     public GenerationChatBranchMapViewModel BranchMap { get; }
     public bool CanReturnToSource => _active?.Group is { } group
-        && _gallery?.Items.Any(card => GenerationChatIdentity.GetConversationId(card) == group.SourceCardId) == true;
+        && _gallery?.Items.Any(card => GenerationChatIdentity.GetResponseId(card) == group.SourceCardId) == true;
 
     private static readonly ReadOnlyObservableCollection<GenerationChatMessageViewModel> EmptyMessages =
         new(new ObservableCollection<GenerationChatMessageViewModel>());
@@ -38,7 +38,7 @@ public sealed partial class GenerationChatViewModel : AsyncOperationViewModel, I
     private readonly IGenerationChatStore _chats;
     private readonly IGenerationReferenceStore _references;
     private readonly GenerationChatMediaService _media;
-    private readonly Dictionary<Guid, GenerationChatSessionViewModel> _sessions = [];
+    private readonly HashSet<GenerationChatSessionViewModel> _sessions = [];
     private readonly Dictionary<Guid, GenerationChatSessionViewModel> _groups = [];
     [ObservableProperty]
     private bool _isExpanded;
@@ -100,7 +100,7 @@ public sealed partial class GenerationChatViewModel : AsyncOperationViewModel, I
 
         Detach();
 
-        foreach (GenerationChatSessionViewModel session in _sessions.Values.Concat(_groups.Values))
+        foreach (GenerationChatSessionViewModel session in _sessions.Concat(_groups.Values))
         {
             session.PropertyChanged -= OnGroupChanged;
             session.Dispose();
@@ -344,11 +344,14 @@ public sealed partial class GenerationChatViewModel : AsyncOperationViewModel, I
             return;
         }
 
-        Guid conversationId = GenerationChatIdentity.GetConversationId(item);
-        item = _gallery.Items.Where(card => GenerationChatIdentity.GetConversationId(card) == conversationId)
+        Guid responseId = GenerationChatIdentity.GetResponseId(item);
+        item = _gallery.Items.Where(card => GenerationChatIdentity.GetResponseId(card) == responseId)
             .OrderByDescending(card => card.CreatedAtUtc).First();
 
-        if (!_sessions.TryGetValue(conversationId, out GenerationChatSessionViewModel? session))
+        GenerationChatSessionViewModel? session = _sessions.FirstOrDefault(candidate => candidate.Source is { } source
+            && GenerationChatIdentity.GetResponseId(source) == responseId);
+
+        if (session is null)
         {
             session = _createSession();
             session.Connect(_gallery, _panel);
@@ -363,7 +366,7 @@ public sealed partial class GenerationChatViewModel : AsyncOperationViewModel, I
                     return;
                 }
 
-                _sessions.Add(conversationId, session);
+                _sessions.Add(session);
             }
             catch (Exception)
             {
@@ -502,13 +505,26 @@ public sealed partial class GenerationChatViewModel : AsyncOperationViewModel, I
 
     private void OnSessionChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(GenerationChatSessionViewModel.Source))
+        {
+            if (BranchMap.IsOpen && _active?.Source is { } current)
+            {
+                BranchMap.UpdateCurrentChat(current);
+                _ = RestoreBranchPreviewsAsync(CancellationToken.None);
+            }
+
+            RefreshGroupLinks();
+            ShowInGalleryCommand.NotifyCanExecuteChanged();
+        }
+
         if (e.PropertyName == nameof(GenerationChatSessionViewModel.HasGroupVariants))
         {
             RefreshGroupLinks();
 
             if (!IsLoading && _active is { IsGroup: true, HasGroupVariants: false })
             {
-                if (_gallery?.Items.FirstOrDefault(card => GenerationChatIdentity.GetConversationId(card) == _active.Group?.SourceCardId) is { } source)
+                if (_active.Group is { } group && _gallery?.Items.FirstOrDefault(card =>
+                    GenerationChatIdentity.GetResponseId(card) == group.SourceCardId) is { } source)
                 {
                     NavigateInBackgroundCommand.Execute(source);
                 }
@@ -543,21 +559,19 @@ public sealed partial class GenerationChatViewModel : AsyncOperationViewModel, I
 
     private void OnGalleryItemsChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
-        HashSet<Guid> conversations = (_gallery?.Items ?? Enumerable.Empty<GenerationItemViewModel>())
-            .Select(GenerationChatIdentity.GetConversationId).ToHashSet();
-        KeyValuePair<Guid, GenerationChatSessionViewModel>[] removed = _sessions
-            .Where(pair => !conversations.Contains(pair.Key)).ToArray();
+        HashSet<Guid> responses = (_gallery?.Items ?? Enumerable.Empty<GenerationItemViewModel>())
+            .Select(GenerationChatIdentity.GetResponseId).ToHashSet();
+        GenerationChatSessionViewModel[] removed = _sessions
+            .Where(session => session.Source is not { } source || !responses.Contains(GenerationChatIdentity.GetResponseId(source))).ToArray();
 
-        foreach (KeyValuePair<Guid, GenerationChatSessionViewModel> entry in removed)
+        foreach (GenerationChatSessionViewModel session in removed)
         {
-            GenerationChatSessionViewModel session = entry.Value;
-
             if (object.ReferenceEquals(session, _active))
             {
                 Detach();
             }
 
-            _sessions.Remove(entry.Key);
+            _sessions.Remove(session);
             session.Dispose();
         }
 

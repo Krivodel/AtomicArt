@@ -266,10 +266,12 @@ public sealed partial class GenerationChatViewModelTests
     }
 
     [Theory]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public async Task DoubleClick_WithCurrentOrAnotherChat_OpensTheRequestedHistory(bool anotherChat, bool delayed)
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, true)]
+    public async Task DoubleClick_WithCurrentOrHistoricalChat_OpensTheRequestedHistory(bool anotherChat, bool delayed, bool earlierResponse)
     {
         await DispatchAsync(typeof(GenerationChatViewModelTests), async () =>
         {
@@ -278,7 +280,11 @@ public sealed partial class GenerationChatViewModelTests
             await context.Chat.OpenCommand.ExecuteAsync(source);
             GenerationItemViewModel target = source;
 
-            if (anotherChat)
+            if (earlierResponse)
+            {
+                await CompleteSingleResponseAsync(context, "Later reply in the same conversation");
+            }
+            else if (anotherChat)
             {
                 GenerationChatBatch batch = await SubmitParallelAsync(context.Chat);
                 GenerationChatResult result = context.AddResultCard(batch, "Target chat", textOnly: true);

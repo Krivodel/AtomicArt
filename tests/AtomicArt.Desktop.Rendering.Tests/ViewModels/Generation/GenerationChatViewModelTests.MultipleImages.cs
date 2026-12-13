@@ -102,12 +102,15 @@ public sealed partial class GenerationChatViewModelTests
         variants.Group.Should().NotBeNull();
         GetReplies(context.Chat).Length.Should().Be(2);
         await context.Chat.ReturnToSourceCommand.ExecuteAsync(null);
+        context.Chat.Messages.Last().Groups.Should().BeEmpty();
+        context.Chat.Messages[1].Groups.Should().ContainSingle();
         GenerationChatResult result = await context.AddResultCardsAsync(first, 0, 3);
         await WaitForBusyChangeAsync(context.Chat, () => first.Runs[0].Complete(result));
 
         context.Chat.Messages.Last().Images.Should().HaveCount(3);
         context.Chat.Messages.Last().CanChooseVariant.Should().BeFalse();
-        context.Chat.Messages.Last().Groups.Single().CountText.Should().Contain("2 variants");
+        context.Chat.Messages.Last().Groups.Should().BeEmpty();
+        context.Chat.Messages[1].Groups.Single().CountText.Should().Contain("2 variants");
 
         foreach (GenerationChatRun run in variants.Runs)
         {
@@ -213,9 +216,13 @@ public sealed partial class GenerationChatViewModelTests
         context.Chat.Messages.Should().OnlyContain(message => !message.CanChooseVariant && !message.IsVariantChoice && !message.HasGroups);
         context.Chat.CanAddVariants.Should().BeFalse();
         await context.Chat.OpenBranchMapCommand.ExecuteAsync(null);
-        context.Chat.BranchMap.Nodes.Should().ContainSingle().Which.Id.Should().Be(source.Id);
+        context.Chat.BranchMap.Nodes.Select(node => node.Id).Should().Equal(source.Id, batch.Runs[0].Id);
+        context.Chat.BranchMap.Nodes.Single(node => node.Id == batch.Runs[0].Id).ParentId.Should().Be(source.Id);
         context.Chat.BranchMap.CloseCommand.Execute(null);
-        foreach (GenerationItemViewModel card in context.Gallery.Items.ToArray())
+        await context.Chat.OpenCommand.ExecuteAsync(source);
+        context.Chat.Messages.Should().HaveCount(2);
+
+        foreach (GenerationItemViewModel card in context.Gallery.Items.Where(card => card.Id != source.Id).ToArray())
         {
             await context.Chat.OpenCommand.ExecuteAsync(card);
             context.Chat.Messages.Last().Images.Select(image => image.Reference).Should().Equal(result.Images);

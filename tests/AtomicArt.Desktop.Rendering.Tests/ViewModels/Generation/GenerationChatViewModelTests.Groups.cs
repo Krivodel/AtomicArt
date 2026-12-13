@@ -18,6 +18,51 @@ namespace AtomicArt.Desktop.Rendering.Tests.ViewModels.Generation;
 
 public sealed partial class GenerationChatViewModelTests
 {
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task OpenCommand_WithGroupVariant_HidesItsOwnGroupButPreservesOtherBranches(bool pending, bool continued)
+    {
+        using ChatContext context = new();
+        GenerationItemViewModel root = await context.RestoreSourceAsync(context.CreateResult("Root reply"));
+        await context.Chat.OpenCommand.ExecuteAsync(root);
+        GenerationItemViewModel source = await CompleteSingleResponseAsync(context, "Source reply");
+        GenerationChatBatch first = await SubmitParallelAsync(context.Chat);
+        await context.Chat.ReturnToSourceCommand.ExecuteAsync(null);
+        GenerationChatBatch second = await SubmitParallelAsync(context.Chat);
+        GenerationItemViewModel selected;
+
+        if (pending)
+        {
+            selected = context.AddPendingCard(first);
+        }
+        else
+        {
+            context.AddResultCard(first, "Selected variant");
+            selected = context.Gallery.Items.Single(card => card.Id == first.Runs[0].Id);
+        }
+
+        await context.Chat.OpenCommand.ExecuteAsync(selected);
+
+        if (continued)
+        {
+            await CompleteSingleResponseAsync(context, "Continued variant");
+        }
+
+        context.Chat.Messages.Count(message => !message.IsAssistant && message.Text == first.UserMessage.Text).Should().Be(1);
+        context.Chat.Messages.SelectMany(message => message.Groups).Should().BeEmpty();
+        context.Chat.Messages[^1].HasPendingResults.Should().Be(pending);
+        await context.Chat.OpenCommand.ExecuteAsync(source);
+        context.Chat.Messages[^1].Groups.Select(link => link.Group.Id).Should()
+            .BeEquivalentTo(new Guid[] { first.Group?.Id ?? Guid.Empty, second.Group?.Id ?? Guid.Empty });
+
+        foreach (GenerationChatRun run in first.Runs.Concat(second.Runs))
+        {
+            run.Complete(null);
+        }
+    }
+
     [Fact]
     public async Task ChatView_WithLongGroupPrompts_KeepsBothCountersVisibleInsideTheButtons()
     {
@@ -105,9 +150,11 @@ public sealed partial class GenerationChatViewModelTests
         context.Chat.Messages[^1].Text.Should().Be(result.Text);
         context.Chat.Messages.Should().OnlyContain(message => message.CanEdit);
         GenerationChatBatch next = await GenerationChatViewModelTests.SubmitParallelAsync(context.Chat);
-        next.Group?.SourceCardId.Should().Be(source.Id);
-        next.Group?.AncestorCardIds.Should().Equal(source.Id);
+        next.Group?.SourceCardId.Should().Be(batch.Runs[0].Id);
+        next.Group?.AncestorCardIds.Should().Equal(source.Id, batch.Runs[0].Id);
         await context.Chat.OpenCommand.ExecuteAsync(source);
+        context.Chat.Messages.Should().HaveCount(2);
+        await context.Chat.OpenCommand.ExecuteAsync(context.Gallery.Items.Single(card => card.Id == batch.Runs[0].Id));
         context.Chat.Messages.Should().HaveCount(4);
 
         foreach (GenerationChatRun run in next.Runs)
@@ -123,7 +170,8 @@ public sealed partial class GenerationChatViewModelTests
     public async Task SubmitAsync_WhenSingleResultCompletes_PreservesChatAndMapVisibility(bool expanded, bool mapOpen)
     {
         using ChatContext context = new();
-        await context.Chat.OpenCommand.ExecuteAsync(await context.RestoreSourceAsync());
+        GenerationItemViewModel source = await context.RestoreSourceAsync();
+        await context.Chat.OpenCommand.ExecuteAsync(source);
         AtomicArt.Desktop.Services.ImageModelOption model = LocalCodexImageModel.Option;
         NanoBanana2GenerationParameters parameters = new(model, model.DisplayName, "Exact prompt", "auto", "auto", 0d, 1,
             Array.Empty<AtomicArt.Contracts.Generation.AttachedImageDto>());
@@ -148,7 +196,8 @@ public sealed partial class GenerationChatViewModelTests
 
         if (mapOpen)
         {
-            context.Chat.BranchMap.Nodes.Should().ContainSingle().Which.IsCurrent.Should().BeTrue();
+            context.Chat.BranchMap.Nodes.Select(node => node.Id).Should().Equal(source.Id, batch.Runs[0].Id);
+            context.Chat.BranchMap.Nodes.Single(node => node.IsCurrent).Id.Should().Be(batch.Runs[0].Id);
         }
     }
 

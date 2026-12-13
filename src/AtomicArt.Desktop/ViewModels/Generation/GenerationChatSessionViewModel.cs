@@ -458,6 +458,7 @@ internal sealed partial class GenerationChatSessionViewModel : AsyncOperationVie
         if (!IsGroup && completed is not null)
         {
             _source = completed;
+            OnPropertyChanged(nameof(Source));
         }
 
         RefreshVariantChoices();
@@ -555,7 +556,7 @@ internal sealed partial class GenerationChatSessionViewModel : AsyncOperationVie
     {
         int index = _messages.IndexOf(message);
 
-        if (index < 0 || _source is not { } source)
+        if (index < 0 || _source is null)
         {
             return;
         }
@@ -565,7 +566,7 @@ internal sealed partial class GenerationChatSessionViewModel : AsyncOperationVie
             GenerationChatMessage[] messages = _messages.Take(_sourceMessageCount).Select(item => item.Snapshot()).ToArray();
             messages[index] = snapshot;
             GenerationChatHistory edited = new(messages, includesCardTurn: true);
-            Guid responseId = GenerationChatIdentity.GetResponseId(source);
+            Guid? responseId = messages[^1].ResponseId;
             await WriteHistoriesAsync((_gallery?.Items ?? Enumerable.Empty<GenerationItemViewModel>())
                 .Where(card => GenerationChatIdentity.GetResponseId(card) == responseId)
                 .Select(card => (card, edited)).ToArray(), ct);
@@ -598,7 +599,8 @@ internal sealed partial class GenerationChatSessionViewModel : AsyncOperationVie
             messages[snapshot.IsAssistant ? ^1 : ^2] = snapshot.IsAssistant
                 ? snapshot with
                 {
-                    SourceCardId = GenerationChatIdentity.GetConversationId(item)
+                    SourceCardId = GenerationChatIdentity.GetConversationId(item),
+                    ResponseId = snapshot.ResponseId ?? GenerationChatIdentity.GetResponseId(item)
                 }
                 : snapshot;
             updates.Add((item, new GenerationChatHistory(messages, includesCardTurn: true)));
@@ -687,8 +689,8 @@ internal sealed partial class GenerationChatSessionViewModel : AsyncOperationVie
         }
         else if (_source is not null && _gallery?.Items.Contains(_source) == false)
         {
-            _source = _gallery.Items.FirstOrDefault(card => GenerationChatIdentity.GetConversationId(card)
-                == GenerationChatIdentity.GetConversationId(_source));
+            _source = _gallery.Items.FirstOrDefault(card => GenerationChatIdentity.GetResponseId(card)
+                == GenerationChatIdentity.GetResponseId(_source));
 
             if (_source is null)
             {
