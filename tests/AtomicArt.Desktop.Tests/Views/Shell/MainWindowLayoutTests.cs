@@ -59,6 +59,7 @@ public sealed class MainWindowLayoutTests : AnimatedGalleryControlTestBase
     private const double UiScale = 1.5d;
     private const string ConfirmationDialogHostName = "ConfirmationDialogHost";
     private const string GenerationPanelHostName = "GenerationPanelHost";
+    private const string GenerationChatHostName = "GenerationChatHost";
     private const string GenerationPanelResizeGripName = "GenerationPanelResizeGrip";
     private const string LeftWidthResizeGripName = "GenerationPanelLeftWidthResizeGrip";
     private const string RightWidthResizeGripName = "GenerationPanelWidthResizeGrip";
@@ -477,7 +478,7 @@ public sealed class MainWindowLayoutTests : AnimatedGalleryControlTestBase
 
             Border panel = window.FindControl<Border>(GenerationPanelHostName)
                 ?? throw new InvalidOperationException("The generation panel was not found.");
-            CenteredWidthResizeGrip[] widthGrips = window.GetVisualDescendants()
+            CenteredWidthResizeGrip[] widthGrips = panel.GetVisualDescendants()
                 .OfType<CenteredWidthResizeGrip>().ToArray();
             widthGrips.Should().HaveCount(2);
             widthGrips.Select(grip => grip.HorizontalAlignment).Should()
@@ -934,6 +935,62 @@ public sealed class MainWindowLayoutTests : AnimatedGalleryControlTestBase
     }
 
     [Theory]
+    [InlineData(HorizontalAlignment.Left, 1d)]
+    [InlineData(HorizontalAlignment.Right, 1.5d)]
+    public async Task GenerationChat_WhenDraggingEitherHost_ResizesOnlyThatHost(
+        HorizontalAlignment alignment,
+        double uiScale)
+    {
+        await DispatchAsync(async () =>
+        {
+            RecordingStateWriteScheduler scheduler = new();
+            using MainWindowTestContext context = new(
+                services => services.AddSingleton<IUiScaleService>(new RecordingUiScaleService(uiScale)),
+                layoutState: new GenerationPanelLayoutState { Width = 900d },
+                layoutScheduler: scheduler,
+                includeAllViewTemplates: true);
+            MainWindow window = context.Window;
+            window.Width = 1600d;
+            window.Height = 1000d;
+            window.Show();
+            window.CaptureRenderedFrame();
+            MainWindowViewModel viewModel = window.DataContext.Should().BeOfType<MainWindowViewModel>().Subject;
+            GenerationChatViewModel chat = viewModel.Chat ?? throw new InvalidOperationException("The chat view model is unavailable.");
+            Grid host = window.FindControl<Grid>(GenerationChatHostName)
+                ?? throw new InvalidOperationException("The chat host was not found.");
+            Border panel = window.FindControl<Border>(GenerationPanelHostName)
+                ?? throw new InvalidOperationException("The generation panel was not found.");
+            CenteredWidthResizeGrip grip = host.GetVisualDescendants().OfType<CenteredWidthResizeGrip>()
+                .Single(item => item.HorizontalAlignment == alignment);
+            grip.IsEffectivelyVisible.Should().BeFalse();
+            chat.IsExpanded = true;
+            await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Background);
+            window.CaptureRenderedFrame();
+            grip.IsEffectivelyVisible.Should().BeTrue();
+            double initialWidth = panel.Bounds.Width;
+            host.Bounds.Width.Should().Be(initialWidth);
+            double inward = alignment == HorizontalAlignment.Left ? 60d : -60d;
+
+            DragGrip(window, grip, new Vector(inward, 0d));
+
+            chat.IsExpanded.Should().BeTrue();
+            double chatWidth = initialWidth - 120d / uiScale;
+            host.Bounds.Width.Should().BeApproximately(chatWidth, PositionTolerance);
+            host.Bounds.Center.X.Should().BeApproximately(panel.Bounds.Center.X, PositionTolerance);
+            panel.Bounds.Width.Should().Be(initialWidth);
+            scheduler.SavedState.Should().BeOfType<GenerationPanelLayoutState>().Which.ChatWidth.Should().Be(chatWidth);
+
+            DragGrip(window, GetWidthResizeGrip(window, alignment), new Vector(-inward, 0d));
+
+            panel.Bounds.Width.Should().BeApproximately(initialWidth + 120d / uiScale, PositionTolerance);
+            host.Bounds.Width.Should().BeApproximately(chatWidth, PositionTolerance);
+            GenerationPanelLayoutState saved = scheduler.SavedState.Should().BeOfType<GenerationPanelLayoutState>().Subject;
+            saved.Width.Should().Be(panel.MaxWidth);
+            saved.ChatWidth.Should().Be(host.MaxWidth);
+        });
+    }
+
+    [Theory]
     [InlineData(HorizontalAlignment.Left)]
     [InlineData(HorizontalAlignment.Right)]
     public async Task GenerationPanel_WhenResizedAndReopened_RestoresBothDimensions(HorizontalAlignment alignment)
@@ -958,23 +1015,10 @@ public sealed class MainWindowLayoutTests : AnimatedGalleryControlTestBase
                     ?? throw new InvalidOperationException("The generation panel container was not found.");
                 Border panel = window.FindControl<Border>(GenerationPanelHostName)
                     ?? throw new InvalidOperationException("The generation panel was not found.");
-                Point widthStart = widthGrip.TranslatePoint(
-                    new Point(widthGrip.Bounds.Width / 2d, widthGrip.Bounds.Height / 2d), window)
-                    ?? throw new InvalidOperationException("The width grip was not attached.");
                 Vector widthDelta = new(alignment == HorizontalAlignment.Left ? -100d : 100d, 0d);
 
-                window.MouseDown(widthStart, MouseButton.Left);
-                window.MouseMove(widthStart + widthDelta);
-                window.CaptureRenderedFrame();
-                window.MouseUp(widthStart + widthDelta, MouseButton.Left);
-                Point heightStart = heightGrip.TranslatePoint(
-                    new Point(heightGrip.Bounds.Width / 2d, heightGrip.Bounds.Height / 2d), window)
-                    ?? throw new InvalidOperationException("The height grip was not attached.");
-                Vector heightDelta = new(0d, -120d);
-                window.MouseDown(heightStart, MouseButton.Left);
-                window.MouseMove(heightStart + heightDelta);
-                window.CaptureRenderedFrame();
-                window.MouseUp(heightStart + heightDelta, MouseButton.Left);
+                DragGrip(window, widthGrip, widthDelta);
+                DragGrip(window, heightGrip, new Vector(0d, -120d));
 
                 saved = scheduler.SavedState.Should().BeOfType<GenerationPanelLayoutState>().Subject;
                 saved.Width.Should().Be(panel.MaxWidth).And.BeGreaterThan(
@@ -996,6 +1040,9 @@ public sealed class MainWindowLayoutTests : AnimatedGalleryControlTestBase
                 ?? throw new InvalidOperationException("The generation panel was not found.");
             Grid restoredContainer = restoredWindow.FindControl<Grid>(ShellContentGridName)
                 ?? throw new InvalidOperationException("The generation panel container was not found.");
+            Grid restoredChat = restoredWindow.FindControl<Grid>(GenerationChatHostName)
+                ?? throw new InvalidOperationException("The chat host was not found.");
+            restoredChat.MaxWidth.Should().Be(saved.ChatWidth).And.NotBe(restoredPanel.MaxWidth);
             restoredPanel.MaxWidth.Should().Be(saved.Width);
             restoredPanel.Bounds.Width.Should().BeApproximately(saved.Width.GetValueOrDefault(), PositionTolerance);
             restoredContainer.RowDefinitions[GenerationPanelRowIndex].ActualHeight.Should()
@@ -1008,7 +1055,7 @@ public sealed class MainWindowLayoutTests : AnimatedGalleryControlTestBase
     {
         await DispatchAsync(async () =>
         {
-            GenerationPanelLayoutState saved = new() { Width = 1200d, Height = 900d };
+            GenerationPanelLayoutState saved = new() { Width = 1200d, Height = 900d, ChatWidth = 1400d };
             RecordingStateWriteScheduler scheduler = new();
             using MainWindowTestContext context = new(layoutState: saved, layoutScheduler: scheduler);
             MainWindow window = context.Window;
@@ -1023,8 +1070,12 @@ public sealed class MainWindowLayoutTests : AnimatedGalleryControlTestBase
             Grid container = window.FindControl<Grid>(ShellContentGridName)
                 ?? throw new InvalidOperationException("The generation panel container was not found.");
             RowDefinition row = container.RowDefinitions[GenerationPanelRowIndex];
+            Grid chat = window.FindControl<Grid>(GenerationChatHostName)
+                ?? throw new InvalidOperationException("The chat host was not found.");
 
             panel.MaxWidth.Should().Be(saved.Width);
+            chat.MaxWidth.Should().Be(saved.ChatWidth);
+            chat.Bounds.Width.Should().BeLessThan(saved.ChatWidth.GetValueOrDefault());
             row.Height.Value.Should().Be(saved.Height);
             panel.Bounds.Width.Should().BeLessThan(saved.Width.GetValueOrDefault());
             row.ActualHeight.Should().BeLessThanOrEqualTo(container.Bounds.Height);
@@ -1035,6 +1086,7 @@ public sealed class MainWindowLayoutTests : AnimatedGalleryControlTestBase
             window.CaptureRenderedFrame();
 
             panel.Bounds.Width.Should().BeApproximately(saved.Width.GetValueOrDefault(), PositionTolerance);
+            chat.Bounds.Width.Should().BeApproximately(saved.ChatWidth.GetValueOrDefault(), PositionTolerance);
             row.ActualHeight.Should().BeApproximately(saved.Height.GetValueOrDefault(), HeightTolerance);
             scheduler.CallCount.Should().Be(0);
         });
@@ -1252,6 +1304,17 @@ public sealed class MainWindowLayoutTests : AnimatedGalleryControlTestBase
 
         await viewModel.ApplicationUpdate.StartMonitoringCommand.ExecuteAsync(null);
         window.UpdateLayout();
+    }
+
+    private static void DragGrip(MainWindow window, GridSplitter grip, Vector delta)
+    {
+        Point start = grip.TranslatePoint(new Point(grip.Bounds.Width / 2d, grip.Bounds.Height / 2d), window)
+            ?? throw new InvalidOperationException("The resize grip was not attached.");
+
+        window.MouseDown(start, MouseButton.Left);
+        window.MouseMove(start + delta);
+        window.CaptureRenderedFrame();
+        window.MouseUp(start + delta, MouseButton.Left);
     }
 
     private static CenteredWidthResizeGrip GetWidthResizeGrip(MainWindow window, HorizontalAlignment alignment)

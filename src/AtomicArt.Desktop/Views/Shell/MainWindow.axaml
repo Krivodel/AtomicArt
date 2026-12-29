@@ -125,15 +125,29 @@
                             IsHitTestVisible="{Binding !Chat.BranchMap.IsOpen, FallbackValue=True}"
                             PointerPressed="OnChatBackdropPointerPressed" />
 
-                    <Border Grid.Row="0"
-                            Width="{Binding #GenerationPanelHost.Bounds.Width}"
-                            HorizontalAlignment="Center"
-                            IsVisible="{Binding !Chat.BranchMap.IsOpen, FallbackValue=True}">
+                    <Grid x:Name="GenerationChatHost"
+                          Grid.Row="0"
+                          MaxWidth="{StaticResource GenerationChatBubbleMaxWidth}"
+                          Margin="{StaticResource GalleryViewportMargin}"
+                          IsVisible="{Binding !Chat.BranchMap.IsOpen, FallbackValue=True}"
+                          IsHitTestVisible="{Binding #GenerationChat.IsPresented}">
                         <generationViews:GenerationChatView x:Name="GenerationChat"
                                                             IsEnabled="{Binding #GenerationChat.IsPresented}"
-                                                            DataContext="{Binding Chat}"
-                                                            IsHitTestVisible="{Binding #GenerationChat.IsPresented}" />
-                    </Border>
+                                                            DataContext="{Binding Chat}" />
+                        <Panel Margin="-20,0,-20,0"
+                               IsVisible="{Binding #GenerationChat.IsPresented}">
+                            <uiControls:CenteredWidthResizeGrip HorizontalAlignment="Left"
+                                                                Classes="generation-panel-width-grip"
+                                                                MinimumTargetWidth="{StaticResource GenerationChatBubbleMaxWidth}"
+                                                                ResizeContainer="{Binding #ShellContentGrid}"
+                                                                Target="{Binding #GenerationChatHost}" />
+                            <uiControls:CenteredWidthResizeGrip HorizontalAlignment="Right"
+                                                                Classes="generation-panel-width-grip"
+                                                                MinimumTargetWidth="{StaticResource GenerationChatBubbleMaxWidth}"
+                                                                ResizeContainer="{Binding #ShellContentGrid}"
+                                                                Target="{Binding #GenerationChatHost}" />
+                        </Panel>
+                    </Grid>
 
                     <TransitioningContentControl x:Name="BranchMapHost"
                                                  Grid.RowSpan="2"

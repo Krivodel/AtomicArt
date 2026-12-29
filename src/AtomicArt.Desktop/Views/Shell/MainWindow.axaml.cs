@@ -324,7 +324,7 @@ public partial class MainWindow : SukiWindow
 
             if (_generationPanelLayoutTracker is not null)
             {
-                await _generationPanelLayoutTracker.AttachAsync(GenerationPanelHost, GenerationPanelRowDefinition);
+                await _generationPanelLayoutTracker.AttachAsync(GenerationPanelHost, GenerationPanelRowDefinition, GenerationChatHost);
             }
         }
     }
