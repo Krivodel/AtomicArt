@@ -59,7 +59,6 @@ public sealed class UniversalNanoBananaPanelViewModelTests
         GenerationRunRequest run = dispatcher.CapturedRequests.Should().ContainSingle().Which;
         run.Request.ModelId.Should().Be(LocalCodexImageModel.Id);
         run.CodexTurnOptions?.ApiImageModel?.Id.Should().Be(imageModelId);
-        run.CodexTurnOptions?.SkillId.Should().BeNull();
         run.Request.Quality.Should().Be("xhigh");
         run.Request.Complexity.Should().Be("low");
         run.Request.AdditionalParameters?.Keys.Should().Equal(GenerationParameterNames.Background);
@@ -121,7 +120,6 @@ public sealed class UniversalNanoBananaPanelViewModelTests
             snapshot.CodexTextModelId.Should().Be(model.Id);
             snapshot.GetString(GenerationParameterNames.AspectRatio).Should().Be("21:9");
             snapshot.GetString(GenerationParameterNames.ThinkingLevel).Should().Be("high");
-            request.CodexTurnOptions?.SkillId.Should().Be(LocalCodexTurnOptions.ImageGenSkill);
             snapshot.Parameters.Should().NotContainKey(LocalCodexTurnOptions.ImageSourceParameter);
             request.Request.AspectRatio.Should().Be("21:9");
             request.Request.ThinkingLevel.Should().BeNull();

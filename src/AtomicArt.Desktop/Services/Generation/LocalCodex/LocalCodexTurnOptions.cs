@@ -5,6 +5,4 @@ public sealed record LocalCodexTurnOptions(
 {
     internal const string ImageSourceParameter = "codexImageSource";
     internal const string ImageGenSkill = "imagegen";
-
-    internal string? SkillId => ApiImageModel is null ? ImageGenSkill : null;
 }

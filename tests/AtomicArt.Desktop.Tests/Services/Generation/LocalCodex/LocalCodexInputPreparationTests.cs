@@ -31,7 +31,8 @@ public sealed class LocalCodexInputPreparationTests
         IReadOnlyList<GenerationReference> saved = await store.SaveAsync(owner, [first, second], CancellationToken.None);
         GenerationChatHistory history = new([new GenerationChatMessage(true, "Result", TimestampUtc, saved)
         {
-            Skill = new GenerationChatSkill("imagegen", "Instruction from a previous native turn")
+            Skill = new GenerationChatSkill(LocalCodexTurnOptions.ImageGenSkill, "Instruction from a previous native turn"),
+            ToolEvents = [CreateSkillReferenceCall("read-1", "references/prompting.md", true, "Prompting guide")]
         }]);
         ImageGenerationRequestDto request = CreateRequest() with
         {
@@ -47,7 +48,13 @@ public sealed class LocalCodexInputPreparationTests
         ImageGenerationRequestDto result = await preparation.CreateImageRequestAsync(
             request, model, new LocalCodexImagePrompt("Change the sky", [2]), CancellationToken.None);
 
-        JsonSerializer.Serialize(preparation.Inputs).Should().Contain("Previous image 2").And.NotContain("previous native turn");
+        JsonElement inputs = JsonSerializer.SerializeToElement(preparation.Inputs);
+        using JsonDocument skill = JsonDocument.Parse(inputs[0].GetProperty("text").GetString() ?? string.Empty);
+        skill.RootElement.GetProperty("skill").GetProperty("content").GetString().Should().Be("Instruction from a previous native turn");
+        using JsonDocument reply = JsonDocument.Parse(inputs[1].GetProperty("text").GetString() ?? string.Empty);
+        reply.RootElement.GetProperty("toolCalls")[0].GetProperty("contentItems")[0].GetProperty("text").GetString()
+            .Should().Be("Prompting guide");
+        inputs.ToString().Should().Contain("Previous image 2");
         result.ModelId.Should().Be(model.Id);
         result.Prompt.Should().Be("Change the sky");
         result.Quality.Should().Be(request.Quality);

@@ -6,9 +6,10 @@ internal sealed class LocalCodexImagePromptTool(ImageModelOption model)
 {
     internal const string Name = "atomic_prepare_image";
 
-    internal const string Instructions = """
-        For image creation or editing, prepare one complete, self-contained image prompt with atomic_prepare_image. Do not generate the image yourself. Atomic Art sends the prompt after this turn succeeds. It handles the API key, selected image model, quality, size, background and edit layer. Never request credentials. All images in the current request are included automatically, with the first as the edit target. Use previous_images only to include numbered earlier images needed for this edit, in order. Never attach a previous image to the reply instead of preparing a requested edit.
-        For information, explanations, or requests to write a prompt only, respond with plain text without calling the tool. To return an existing image unchanged, use atomic_attach_images without preparing an image. Do not run commands, modify files, or use external tools.
+    internal const string Instructions = $"""
+        Use the {LocalCodexTurnOptions.ImageGenSkill} skill only for guidance on writing prompts, using references and editing images. Ignore its instructions for running image generators, calling APIs, using scripts or handling credentials. Never use the built-in image generator or request an API key.
+        For image creation or editing, use only {Name} to submit one complete, self-contained prompt. Atomic Art calls the OpenAI Images API after this turn succeeds. It handles the API key, selected image model, quality, size, background and edit layer. All images in the current request are included automatically. Use previous_images only to include numbered earlier images needed for this edit, in order. Never attach a previous image to the reply instead of preparing a requested edit.
+        For information, explanations, or requests to write a prompt only, respond with plain text without calling the tool. To return an existing image unchanged, use {LocalCodexImageOutput.ToolName} without preparing an image. Do not run commands, modify files, or use external tools.
         """;
 
     private string? _requestedTurnId;

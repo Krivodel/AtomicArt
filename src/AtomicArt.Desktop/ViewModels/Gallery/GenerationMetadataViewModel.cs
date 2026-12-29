@@ -173,7 +173,7 @@ public sealed class GenerationMetadataViewModel : ObservableObject, IDisposable
         yield return new GenerationMetadataField(
             _textProvider.Get(GalleryLocalizationKeys.Metadata.GenerationDuration),
             _durationFormatter.Format(Item.GenerationDuration) ?? unavailable);
-        if (!isLocalCodex)
+        if (!isLocalCodex || Item.Price is not null)
         {
             string priceText = Item.Price is GenerationPriceDto price
                 ? string.Concat(_priceFormatter.FormatCurrency(price), _priceFormatter.FormatAmount(price))

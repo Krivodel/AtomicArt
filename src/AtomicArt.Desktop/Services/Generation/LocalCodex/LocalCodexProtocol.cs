@@ -178,9 +178,10 @@ internal sealed class LocalCodexProtocol(
             defaultInstructions = LocalCodexImagePromptTool.Instructions;
             dynamicTools.Add(promptTool.CreateDefinition());
         }
-        else if (options?.SkillId is not null)
+
+        if (options is not null)
         {
-            defaultInstructions = $"{DefaultInstructions}\n\n{LocalCodexSkillReferenceTool.Instructions}";
+            defaultInstructions = $"{defaultInstructions}\n\n{LocalCodexSkillReferenceTool.Instructions}";
             dynamicTools.Add(LocalCodexSkillReferenceTool.CreateDefinition());
         }
 
@@ -215,8 +216,9 @@ internal sealed class LocalCodexProtocol(
         IReadOnlyList<object> turnInputs = inputs;
         string? skillPath = null;
 
-        if (options?.SkillId is { } skillId)
+        if (options is not null)
         {
+            const string skillId = LocalCodexTurnOptions.ImageGenSkill;
             skillPath = await ResolveSkillPathAsync(workspace, skillId, ct).ConfigureAwait(false);
 
             if (history?.Messages.Any(message => message.Skill?.Id == skillId) != true)

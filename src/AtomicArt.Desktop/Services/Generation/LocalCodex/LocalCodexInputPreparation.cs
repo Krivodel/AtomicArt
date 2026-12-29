@@ -41,17 +41,14 @@ internal sealed class LocalCodexInputPreparation : IDisposable
 
         if (history is not null)
         {
-            if (apiImageModel is null)
+            foreach (GenerationChatSkill skill in history.Messages.Select(message => message.Skill)
+                .OfType<GenerationChatSkill>().DistinctBy(skill => skill.Id, StringComparer.Ordinal))
             {
-                foreach (GenerationChatSkill skill in history.Messages.Select(message => message.Skill)
-                    .OfType<GenerationChatSkill>().DistinctBy(skill => skill.Id, StringComparer.Ordinal))
+                _inputs.Add(new
                 {
-                    _inputs.Add(new
-                    {
-                        type = "text",
-                        text = JsonSerializer.Serialize(new { role = "user", skill = new { name = skill.Id, content = skill.Content } }, HistoryOptions)
-                    });
-                }
+                    type = "text",
+                    text = JsonSerializer.Serialize(new { role = "user", skill = new { name = skill.Id, content = skill.Content } }, HistoryOptions)
+                });
             }
 
             await _references.RetainReadPathsAsync(_leaseId, history.Messages.SelectMany(message => message.Images), ct)
@@ -59,7 +56,7 @@ internal sealed class LocalCodexInputPreparation : IDisposable
 
             foreach (GenerationChatMessage message in history.Messages)
             {
-                _inputs.Add(new { type = "text", text = SerializeHistoryMessage(message, apiImageModel) });
+                _inputs.Add(new { type = "text", text = SerializeHistoryMessage(message) });
 
                 foreach (GenerationReference reference in message.Images)
                 {
@@ -127,7 +124,7 @@ internal sealed class LocalCodexInputPreparation : IDisposable
         };
     }
 
-    private static string SerializeHistoryMessage(GenerationChatMessage message, ImageModelOption? apiImageModel)
+    private static string SerializeHistoryMessage(GenerationChatMessage message)
     {
         Dictionary<string, object?> entry = new(StringComparer.Ordinal)
         {
@@ -137,7 +134,7 @@ internal sealed class LocalCodexInputPreparation : IDisposable
 
         if (message.IsAssistant)
         {
-            IReadOnlyList<JsonElement> toolCalls = apiImageModel is null ? GetSkillReferenceCalls(message.ToolEvents) : [];
+            IReadOnlyList<JsonElement> toolCalls = GetSkillReferenceCalls(message.ToolEvents);
 
             if (toolCalls.Count > 0)
             {

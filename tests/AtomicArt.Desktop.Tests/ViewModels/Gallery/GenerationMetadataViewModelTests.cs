@@ -67,13 +67,7 @@ public sealed class GenerationMetadataViewModelTests
             (GenerationParameterNames.Complexity, "medium"),
             (GenerationParameterNames.Temperature, 0.30000000000000004d));
         GalleryItemState state = GalleryItemStateTestFactory.CreateGenerated(requestSettings: settings);
-        GenerationItemViewModel item = GenerationItemViewModel.Restore(
-            state,
-            state.ImagePath,
-            null,
-            GenerationItemStatusDescriptorRegistryTestFactory.Create(),
-            TestLocalizationTextProvider.Default);
-        using GenerationMetadataViewModel viewModel = CreateMetadataViewModel(item);
+        using GenerationMetadataViewModel viewModel = CreateMetadataViewModel(state);
 
         IReadOnlyList<GenerationMetadataRow> rows = viewModel.Rows;
 
@@ -130,13 +124,7 @@ public sealed class GenerationMetadataViewModelTests
             Status = GenerationItemStatus.Generated,
             ImagePath = "result.png"
         };
-        GenerationItemViewModel item = GenerationItemViewModel.Restore(
-            state,
-            state.ImagePath,
-            null,
-            GenerationItemStatusDescriptorRegistryTestFactory.Create(),
-            TestLocalizationTextProvider.Default);
-        using GenerationMetadataViewModel viewModel = CreateMetadataViewModel(item);
+        using GenerationMetadataViewModel viewModel = CreateMetadataViewModel(state);
 
         IReadOnlyList<GenerationMetadataRow> rows = viewModel.Rows;
         rows.Should().HaveCount(hasSavedEffort ? 2 : 1);
@@ -153,6 +141,26 @@ public sealed class GenerationMetadataViewModelTests
                 TestLocalizationTextProvider.Default.Get(GenerationUiLocalizationKeys.Thinking.Label),
                 TestLocalizationTextProvider.Default.Get(GenerationUiLocalizationKeys.Thinking.ExtraHigh)), null, null));
         }
+    }
+
+    [Fact]
+    public void Rows_WithRestoredCodexApiImage_ShowsProviderPriceBeforeResolution()
+    {
+        GalleryItemState state = GalleryItemStateTestFactory.CreateGenerated(
+            id: ItemId,
+            modelId: LocalCodexImageModel.Id,
+            requestSettings: GenerationRequestSettingsTestFactory.Create(
+                (LocalCodexTurnOptions.ImageSourceParameter, "gpt-image-2-6-sunburst")),
+            price: new GenerationPriceDto(0.0678m, "USD", GenerationPriceSources.ActualProviderUsage));
+        using GenerationMetadataViewModel viewModel = CreateMetadataViewModel(state);
+
+        IReadOnlyList<GenerationMetadataRow> rows = viewModel.Rows;
+
+        rows[0].Third.Should().Be(new GenerationMetadataField(
+            TestLocalizationTextProvider.Default.Get(GalleryLocalizationKeys.Metadata.Price),
+            string.Concat("$", 0.0678m.ToString("0.####", CultureInfo.CurrentCulture))));
+        rows[1].First.Should().Be(new GenerationMetadataField(
+            TestLocalizationTextProvider.Default.Get(GalleryLocalizationKeys.Metadata.Resolution), state.Resolution));
     }
 
     [Fact]
@@ -249,6 +257,18 @@ public sealed class GenerationMetadataViewModelTests
         viewModel.Item.UpdateFromResult(completedItem, completedItem.ImagePath, null);
 
         changedProperties.Should().BeEmpty();
+    }
+
+    private static GenerationMetadataViewModel CreateMetadataViewModel(GalleryItemState state)
+    {
+        GenerationItemViewModel item = GenerationItemViewModel.Restore(
+            state,
+            state.ImagePath,
+            null,
+            GenerationItemStatusDescriptorRegistryTestFactory.Create(),
+            TestLocalizationTextProvider.Default);
+
+        return CreateMetadataViewModel(item);
     }
 
     private static GenerationMetadataViewModel CreateMetadataViewModel(

@@ -24,18 +24,29 @@ public sealed class LocalCodexProtocolTests
         """;
     private const string SkillReferenceInstructions = "You may use atomic_read_skill_reference to read the selected skill's Markdown reference documents as needed. Pass paths relative to the skill directory, such as references/prompting.md. This reference-reading tool is allowed.";
     private const string SkillContent = "# Skill\r\nСохрани композицию.\nUse the built-in generator.\n";
-    private const string TurnStart = """
+    private const string ThreadStart = """
         {"id":1,"result":{"thread":{"id":"thread-1"},"model":"gpt-6.2-astra"}}
+
+        """;
+    private const string TurnStart = ThreadStart + """
         {"id":2,"result":{"turn":{"id":"turn-1"}}}
+
+        """;
+    private const string SkillTurnAcknowledgement = """
+        {"id":3,"result":{"turn":{"id":"turn-1"}}}
 
         """;
 
     [Fact]
     public async Task GenerateAsync_InApiMode_OnlyAcceptsOnePromptForTheCurrentTurnAndKeepsSettingsWithAtomic()
     {
+        using TemporaryDirectory directory = new(typeof(LocalCodexProtocolTests),
+            nameof(GenerateAsync_InApiMode_OnlyAcceptsOnePromptForTheCurrentTurnAndKeepsSettingsWithAtomic));
+        string path = Path.Combine(directory.DirectoryPath, "SKILL.md");
+        await File.WriteAllTextAsync(path, SkillContent);
         ImageModelOption model = LocalCodexTestFactory.CreateCatalog().GetModels().Single(option => option.Id == "gpt-image-2-6-flare");
         LocalCodexTurnOptions options = new("sol", "Sol", "high", model);
-        using StringReader reader = new(TurnStart + """
+        using StringReader reader = new(CreateSkillThread(directory.DirectoryPath, path) + SkillTurnAcknowledgement + """
             {"id":"wrong","method":"item/tool/call","params":{"threadId":"thread-1","turnId":"another","tool":"atomic_prepare_image","arguments":{"prompt":"ignored","previous_images":[]}}}
             {"id":"override","method":"item/tool/call","params":{"threadId":"thread-1","turnId":"turn-1","tool":"atomic_prepare_image","arguments":{"prompt":"ignored","previous_images":[],"n":10}}}
             {"id":"first","method":"item/tool/call","params":{"threadId":"thread-1","turnId":"turn-1","tool":"atomic_prepare_image","arguments":{"prompt":"Warm lake light","previous_images":[2,1]}}}
@@ -45,8 +56,9 @@ public sealed class LocalCodexProtocolTests
         using StringWriter writer = new();
         LocalCodexProtocol protocol = LocalCodexTestFactory.CreateProtocol(reader, writer);
 
-        LocalCodexTurnResult result = await protocol.GenerateAsync(Path.GetTempPath(), [], options, CancellationToken.None);
+        LocalCodexTurnResult result = await protocol.GenerateAsync(directory.DirectoryPath, [], options, CancellationToken.None);
 
+        result.Skill.Should().Be(new GenerationChatSkill(LocalCodexTurnOptions.ImageGenSkill, SkillContent));
         result.ImagePrompt?.Prompt.Should().Be("Warm lake light");
         result.ImagePrompt?.PreviousImages.Should().Equal(2, 1);
         result.Images.Should().BeEmpty();
@@ -54,11 +66,17 @@ public sealed class LocalCodexProtocolTests
             .Select(line => JsonSerializer.Deserialize<JsonElement>(line)).ToArray();
         JsonElement start = sent[0].GetProperty("params");
         start.GetProperty("config").GetProperty("features").GetProperty("image_generation").GetBoolean().Should().BeFalse();
+        start.GetProperty("developerInstructions").GetString().Should()
+            .Contain(LocalCodexImagePromptTool.Instructions).And.Contain(LocalCodexSkillReferenceTool.Name)
+            .And.NotContain(DefaultInstructions);
         start.GetProperty("dynamicTools").EnumerateArray().Select(tool => tool.GetProperty("name").GetString())
-            .Should().Equal(LocalCodexImagePromptTool.Name, LocalCodexImageOutput.ToolName);
-        sent[2].GetProperty("error").GetProperty("code").GetInt32().Should().Be(-32601);
-        sent.Skip(3).Select(reply => reply.GetProperty("result").GetProperty("success").GetBoolean()).Should().Equal(false, true, false);
-        writer.ToString().Should().NotContain("skills/list");
+            .Should().Equal(LocalCodexImagePromptTool.Name, LocalCodexSkillReferenceTool.Name, LocalCodexImageOutput.ToolName);
+        JsonElement skill = sent[2].GetProperty("params").GetProperty("input")[1];
+        skill.GetProperty("type").GetString().Should().Be("skill");
+        skill.GetProperty("name").GetString().Should().Be(LocalCodexTurnOptions.ImageGenSkill);
+        skill.GetProperty("path").GetString().Should().Be(path);
+        sent[3].GetProperty("error").GetProperty("code").GetInt32().Should().Be(-32601);
+        sent.Skip(4).Select(reply => reply.GetProperty("result").GetProperty("success").GetBoolean()).Should().Equal(false, true, false);
     }
 
     [Theory]
@@ -180,17 +198,6 @@ public sealed class LocalCodexProtocolTests
         await File.WriteAllTextAsync(skillPath, SkillContent);
         const string DocumentText = "# Prompting\nСохрани исходную композицию.\r\n";
         await File.WriteAllTextAsync(Path.Combine(references, "guide.md"), DocumentText);
-        string catalog = JsonSerializer.Serialize(new
-        {
-            id = 2,
-            result = new
-            {
-                data = new[]
-                {
-                    new { cwd = directory.DirectoryPath, skills = new[] { new { name = "imagegen", enabled = true, path = skillPath } } }
-                }
-            }
-        });
         JsonElement arguments = JsonSerializer.SerializeToElement(new { path = "references/guide.md" });
         string started = JsonSerializer.Serialize(new
         {
@@ -221,14 +228,8 @@ public sealed class LocalCodexProtocolTests
             }
         });
         string calls = string.Join("\n", started, request, completed) + "\n";
-        const string Acknowledgement = """
-            {"id":3,"result":{"turn":{"id":"turn-1"}}}
-
-            """;
-        using StringReader reader = new("""
-            {"id":1,"result":{"thread":{"id":"thread-1"}}}
-
-            """ + catalog + "\n" + (beforeAcknowledgement ? calls + Acknowledgement : Acknowledgement + calls) + """
+        using StringReader reader = new(CreateSkillThread(directory.DirectoryPath, skillPath)
+            + (beforeAcknowledgement ? calls + SkillTurnAcknowledgement : SkillTurnAcknowledgement + calls) + """
             {"method":"item/completed","params":{"threadId":"thread-1","turnId":"turn-1","item":{"type":"agentMessage","phase":"final_answer","text":"Done"}}}
             {"method":"turn/completed","params":{"threadId":"thread-1","turn":{"id":"turn-1","status":"completed"}}}
             """);
@@ -351,9 +352,10 @@ public sealed class LocalCodexProtocolTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task GenerateAsync_WithRestoredSkill_DoesNotLoadOrAttachItAgain(bool skillEnabled)
+    [InlineData(false, null)]
+    [InlineData(true, null)]
+    [InlineData(true, "gpt-image-2-6-sunburst")]
+    public async Task GenerateAsync_WithRestoredSkill_DoesNotLoadOrAttachItAgain(bool skillEnabled, string? apiModelId)
     {
         string workspace = Path.GetTempPath();
         GenerationChatSkill skill = new(LocalCodexTurnOptions.ImageGenSkill, SkillContent);
@@ -365,19 +367,8 @@ public sealed class LocalCodexProtocolTests
         JsonSerializerOptions jsonOptions = JsonFileSerializerOptions.Create();
         GenerationChatHistory restored = JsonSerializer.Deserialize<GenerationChatHistory>(JsonSerializer.Serialize(history, jsonOptions), jsonOptions)
             ?? throw new InvalidOperationException("The chat must deserialize.");
-        string catalog = JsonSerializer.Serialize(new
-        {
-            id = 2,
-            result = new
-            {
-                data = new[]
-                {
-                    new { cwd = workspace, skills = new[] { new { name = skill.Id, enabled = true, path = Path.Combine(workspace, "missing-skill", "SKILL.md") } } }
-                }
-            }
-        });
         string start = skillEnabled
-            ? "{\"id\":1,\"result\":{\"thread\":{\"id\":\"thread-1\"}}}\n" + catalog + "\n{\"id\":3,\"result\":{\"turn\":{\"id\":\"turn-1\"}}}\n"
+            ? CreateSkillThread(workspace, Path.Combine(workspace, "missing-skill", "SKILL.md")) + SkillTurnAcknowledgement
             : TurnStart;
         using StringReader reader = new(start + CreateTextEvent("Done", "final_answer") + "\n" + """
             {"method":"turn/completed","params":{"threadId":"thread-1","turn":{"id":"turn-1","status":"completed"}}}
@@ -385,7 +376,9 @@ public sealed class LocalCodexProtocolTests
         using StringWriter writer = new();
         LocalCodexProtocol protocol = LocalCodexTestFactory.CreateProtocol(reader, writer);
         object[] inputs = [new { type = "text", text = "Continue" }];
-        LocalCodexTurnOptions? options = skillEnabled ? new("sol", "Sol", "xhigh") : null;
+        ImageModelOption? apiModel = apiModelId is null ? null
+            : LocalCodexTestFactory.CreateCatalog().GetModels().Single(option => option.Id == apiModelId);
+        LocalCodexTurnOptions? options = skillEnabled ? new("sol", "Sol", "xhigh", apiModel) : null;
 
         LocalCodexTurnResult result = await protocol.GenerateAsync(workspace, inputs, options, CancellationToken.None, restored);
 
@@ -396,9 +389,11 @@ public sealed class LocalCodexProtocolTests
         turnInput.GetArrayLength().Should().Be(1);
         turnInput[0].GetProperty("text").GetString().Should().Be("Continue");
         result.Skill.Should().BeNull();
-        JsonElement tools = requests[0].GetProperty("params").GetProperty("dynamicTools");
-        tools.ValueKind.Should().Be(JsonValueKind.Array);
-        tools.GetArrayLength().Should().Be(skillEnabled ? 2 : 1);
+        string?[] tools = requests[0].GetProperty("params").GetProperty("dynamicTools").EnumerateArray()
+            .Select(tool => tool.GetProperty("name").GetString()).ToArray();
+        tools.Should().OnlyHaveUniqueItems().And.Contain(LocalCodexImageOutput.ToolName);
+        tools.Contains(LocalCodexSkillReferenceTool.Name).Should().Be(skillEnabled);
+        tools.Contains(LocalCodexImagePromptTool.Name).Should().Be(apiModel is not null);
     }
 
     [Fact]
@@ -407,18 +402,7 @@ public sealed class LocalCodexProtocolTests
         using TemporaryDirectory directory = new(typeof(LocalCodexProtocolTests), nameof(GenerateAsync_WhenConnectionClosesAfterSkillRead_PreservesTheSkillForContinuation));
         string path = Path.Combine(directory.DirectoryPath, "SKILL.md");
         await File.WriteAllTextAsync(path, SkillContent);
-        string catalog = JsonSerializer.Serialize(new
-        {
-            id = 2,
-            result = new
-            {
-                data = new[]
-                {
-                    new { cwd = directory.DirectoryPath, skills = new[] { new { name = LocalCodexTurnOptions.ImageGenSkill, enabled = true, path } } }
-                }
-            }
-        });
-        using StringReader reader = new("{\"id\":1,\"result\":{\"thread\":{\"id\":\"thread-1\"}}}\n" + catalog + "\n");
+        using StringReader reader = new(CreateSkillThread(directory.DirectoryPath, path));
         using StringWriter writer = new();
         LocalCodexProtocol protocol = LocalCodexTestFactory.CreateProtocol(reader, writer);
         LocalCodexTurnOptions options = new("sol", "Sol", "xhigh");
@@ -586,12 +570,7 @@ public sealed class LocalCodexProtocolTests
         string workspace = directory.DirectoryPath;
         string path = Path.Combine(workspace, "SKILL.md");
         await File.WriteAllTextAsync(path, SkillContent);
-        string start = JsonSerializer.Serialize(new
-        {
-            id = 2,
-            result = new { data = new[] { new { cwd = workspace, skills = new[] { new { name = LocalCodexTurnOptions.ImageGenSkill, enabled = true, path } } } } }
-        });
-        using StringReader reader = new(TurnStart.Replace("{\"id\":2", start + "\n{\"id\":3", StringComparison.Ordinal) + """
+        using StringReader reader = new(CreateSkillThread(workspace, path) + SkillTurnAcknowledgement + """
             {"method":"item/completed","params":{"threadId":"thread-1","turnId":"other","item":{"type":"imageGeneration","status":"completed","result":"other"}}}
             {"method":"item/completed","params":{"threadId":"thread-1","turnId":"other","item":{"type":"agentMessage","text":"Different turn"}}}
             {"method":"item/completed","params":{"threadId":"thread-1","turnId":"turn-1","item":{"type":"imageGeneration","status":"completed","result":"actual","revisedPrompt":"Warm lake light at dusk.\nKeep the boat.","transparentBackground":false,"generationId":"g1"}}}
@@ -877,6 +856,23 @@ public sealed class LocalCodexProtocolTests
         defaultEffort.Should().Be("high");
         using JsonDocument nextPageRequest = JsonDocument.Parse(writer.ToString().Split(Environment.NewLine)[1]);
         nextPageRequest.RootElement.GetProperty("params").GetProperty("cursor").GetString().Should().Be("page-2");
+    }
+
+    private static string CreateSkillThread(string workspace, string path)
+    {
+        string catalog = JsonSerializer.Serialize(new
+        {
+            id = 2,
+            result = new
+            {
+                data = new[]
+                {
+                    new { cwd = workspace, skills = new[] { new { name = LocalCodexTurnOptions.ImageGenSkill, enabled = true, path } } }
+                }
+            }
+        });
+
+        return ThreadStart + catalog + "\n";
     }
 
     private static string CreateImageEvent(string id, byte[] image, string prompt, string turnId = "turn-1")
