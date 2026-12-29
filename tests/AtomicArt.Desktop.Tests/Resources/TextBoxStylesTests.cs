@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 
@@ -19,6 +20,43 @@ namespace AtomicArt.Desktop.Tests.Resources;
 
 public sealed class TextBoxStylesTests : AnimatedGalleryControlTestBase
 {
+    [Theory]
+    [InlineData(4, 9, 0, 0)]
+    [InlineData(11, 6, 65, 0)]
+    [InlineData(19, 0, 185, 0)]
+    [InlineData(3, 10, 230, 230)]
+    public async Task PromptText_WhenDraggingAcrossATallField_AnchorsSelectionAtTheMousePress(
+        int start, int end, int startOffset, int endOffset)
+    {
+        await DispatchAsync(() =>
+        {
+            const string text = "Alpha bravo charlie";
+            NanoBanana2PanelView panel = new();
+            TextBox textBox = panel.FindControl<TextBox>("PromptTextBox") ?? throw new InvalidOperationException();
+            textBox.IsEnabled = true;
+            textBox.Text = text;
+
+            Show(panel, 800d, 580d, window =>
+            {
+                textBox.Focus();
+                textBox.SelectionStart = 7;
+                textBox.SelectionEnd = 15;
+                TextPresenter presenter = TextBoxScrollContentAssertions.GetTextPresenter(textBox)
+                    .Should().BeOfType<TextPresenter>().Subject;
+                Point from = GetTextPosition(presenter, window, start) + new Vector(start == text.Length ? 80d : 0d, startOffset);
+                Point to = GetTextPosition(presenter, window, end) + new Vector(0d, endOffset);
+
+                window.MouseDown(from, MouseButton.Left);
+                window.MouseMove(to, RawInputModifiers.LeftMouseButton);
+                window.MouseUp(to, MouseButton.Left);
+
+                textBox.Text.Should().Be(text);
+                textBox.SelectionStart.Should().Be(start);
+                textBox.SelectionEnd.Should().Be(end);
+            });
+        });
+    }
+
     [Theory]
     [InlineData("prompt-input", false)]
     [InlineData("metadata-text", true)]
@@ -176,6 +214,13 @@ public sealed class TextBoxStylesTests : AnimatedGalleryControlTestBase
 
             textBoxCount.Should().Be(5);
         });
+    }
+
+    private static Point GetTextPosition(TextPresenter presenter, Window window, int index)
+    {
+        Rect character = presenter.TextLayout.HitTestTextPosition(index);
+        return presenter.TranslatePoint(new Point(character.Left + 0.5d, character.Center.Y), window)
+            ?? throw new InvalidOperationException("The text position could not be translated to the test window.");
     }
 
     private static Thickness GetThemePadding(TextBox textBox)

@@ -38,6 +38,11 @@
                 Value="{StaticResource MetadataTextScrollInsets}" />
     </Style>
 
+    <Style Selector="TextBox /template/ DockPanel#PART_InnerDockPanel">
+        <Setter Property="Background"
+                Value="Transparent" />
+    </Style>
+
     <Style Selector="TextBox.metadata-text /template/ DockPanel#PART_InnerDockPanel > Grid > ScrollViewer,
                      TextBox.generation-chat-editor /template/ DockPanel#PART_InnerDockPanel > Grid > ScrollViewer">
         <Setter Property="Grid.Column"
