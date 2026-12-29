@@ -196,25 +196,25 @@ public sealed partial class GenerationChatViewModelTests : DesktopControlTestBas
             {
                 await context.Chat.OpenCommand.ExecuteAsync(source);
                 await GenerationChatViewModelTests.WaitForFramesAsync(window, () => view.IsPresented);
-                GenerationChatBatch batch = await GenerationChatViewModelTests.SubmitParallelAsync(context.Chat);
-                GenerationChatMessageViewModel reply = context.Chat.Messages[^1];
-                bool sawIntermediate = false;
-
-                await GenerationChatViewModelTests.WaitForFramesAsync(window, () =>
+                HashSet<GenerationChatMessageViewModel> animatedReplies = [];
+                using IDisposable subscription = Visual.OpacityProperty.Changed.AddClassHandler<Grid>((grid, _) =>
                 {
-                    Grid? bubble = view.GetVisualDescendants().OfType<Grid>().FirstOrDefault(grid =>
-                        object.ReferenceEquals(grid.DataContext, reply) && grid.Classes.Contains("generation-chat-message"));
-
-                    if (bubble is null)
+                    if (grid.DataContext is GenerationChatMessageViewModel { IsAssistant: true } message
+                        && grid.Classes.Contains("generation-chat-message")
+                        && grid.Opacity is > 0d and < 1d)
                     {
-                        return false;
+                        animatedReplies.Add(message);
                     }
-
-                    sawIntermediate |= bubble.Opacity is > 0d and < 1d;
-
-                    return sawIntermediate && bubble.Opacity == 1d;
                 });
 
+                GenerationChatBatch batch = await GenerationChatViewModelTests.SubmitParallelAsync(context.Chat);
+                GenerationChatMessageViewModel reply = context.Chat.Messages[^1];
+                await GenerationChatViewModelTests.WaitForFramesAsync(window, () =>
+                    view.GetVisualDescendants().OfType<Grid>().Any(grid =>
+                        ReferenceEquals(grid.DataContext, reply) && grid.Classes.Contains("generation-chat-message")
+                        && grid.Opacity == 1d));
+
+                animatedReplies.Should().Contain(reply);
                 Button[] choices = view.GetVisualDescendants().OfType<Button>()
                     .Where(button => button.Classes.Contains("generation-chat-choose")
                         && button.DataContext is GenerationChatMessageViewModel { ResponseId: not null }).ToArray();

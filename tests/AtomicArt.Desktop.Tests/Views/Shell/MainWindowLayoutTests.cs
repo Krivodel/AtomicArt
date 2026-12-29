@@ -10,6 +10,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using FluentAssertions;
@@ -32,7 +33,6 @@ using AtomicArt.Desktop.Services.Updates;
 using AtomicArt.Desktop.Services.Windowing;
 using AtomicArt.Desktop.Tests.Common;
 using AtomicArt.Desktop.Tests.Controls.Gallery;
-using AtomicArt.Desktop.Tests.Services;
 using AtomicArt.Desktop.Tests.Services.Generation;
 using AtomicArt.Desktop.Tests.TestDoubles;
 using AtomicArt.Desktop.ViewModels;
@@ -41,7 +41,6 @@ using AtomicArt.Desktop.ViewModels.Gallery;
 using AtomicArt.Desktop.ViewModels.Generation;
 using AtomicArt.Desktop.Views;
 using AtomicArt.Desktop.Views.Dialogs;
-using AtomicArt.Desktop.Views.Dlss5;
 using AtomicArt.Desktop.Views.Gallery;
 using AtomicArt.Desktop.Views.Generation;
 using AtomicArt.Desktop.Views.Shell;
@@ -187,8 +186,7 @@ public sealed class MainWindowLayoutTests : AnimatedGalleryControlTestBase
 
             ModalOverlayLayerControl layer = window.GetVisualDescendants()
                 .OfType<ModalOverlayLayerControl>().Single();
-            Control target = layer.GetVisualAncestors().OfType<Control>()
-                .Single(control => ImageDropBehavior.GetTargetKind(control) == ImageDropTargetKind.GalleryImage);
+            Control target = GetGalleryDropTarget(layer);
             ImageDropBehavior.GetIsEnabled(target).Should().BeTrue();
             ImageDropBehavior.GetDropArea(target).Should().BeSameAs(window.FindControl<Border>(GenerationPanelHostName));
             ImageAttachmentBehavior.GetAttachImagesCommand(target)
@@ -523,64 +521,19 @@ public sealed class MainWindowLayoutTests : AnimatedGalleryControlTestBase
     }
 
     [Fact]
-    public async Task Dlss5CloseCommand_WhenPanelIsOpen_StopsEngineAndRenderingAnimation()
-    {
-        await DispatchAsync(() =>
-        {
-            Mock<IDlss5NativeEngine> nativeEngine = new();
-            using MainWindowTestContext context = new(services =>
-            {
-                services.AddSingleton(nativeEngine.Object);
-            });
-            MainWindow window = context.Window;
-            MainWindowViewModel viewModel = context.Window.DataContext
-                .Should()
-                .BeOfType<MainWindowViewModel>()
-                .Subject;
-            viewModel.Dlss5.IsOpen = true;
-            viewModel.Dlss5.IsRendering = true;
-            window.Show();
-            window.CaptureRenderedFrame();
-            ProgressBar renderingProgress = window
-                .GetVisualDescendants()
-                .OfType<Dlss5SessionView>()
-                .Single()
-                .GetVisualDescendants()
-                .OfType<ProgressBar>()
-                .Single();
-
-            renderingProgress.IsIndeterminate.Should().BeTrue();
-
-            viewModel.Dlss5.CloseCommand.Execute(null);
-
-            viewModel.Dlss5.IsOpen.Should().BeFalse();
-            renderingProgress.IsIndeterminate.Should().BeFalse();
-            nativeEngine.Verify(engine => engine.Stop(), Times.Once);
-        });
-    }
-
-    [Fact]
     public async Task MainWindow_WhenGenerationPanelPaddingIsRightClicked_OpensResetMenu()
     {
         await DispatchAsync(() =>
         {
-            using MainWindowTestContext context = new();
+            using MainWindowTestContext context = new(RegisterModelCatalog);
             MainWindow window = context.Window;
-            window.Show();
-            window.CaptureRenderedFrame();
-
-            Border panelContent = window
-                .FindControl<Border>("GenerationPanelContent")
-                ?? throw new InvalidOperationException("Generation panel content was not found.");
-            AnimatedContextMenuFlyout menuFlyout = panelContent.Resources["GenerationPanelContextFlyout"]
-                .Should()
-                .BeOfType<AnimatedContextMenuFlyout>()
-                .Subject;
+            (Border panelContent, AnimatedContextMenuFlyout menuFlyout) = ShowGenerationPanel(window);
             Point paddingPoint = panelContent.TranslatePoint(
-                new Point(2d, 2d),
+                new Point(panelContent.Bounds.Width / 2d, panelContent.Bounds.Height - panelContent.Padding.Bottom / 2d),
                 window)
                 ?? throw new InvalidOperationException("Generation panel padding position was not found.");
 
+            window.InputHitTest(paddingPoint).Should().BeSameAs(panelContent);
             window.MouseDown(paddingPoint, MouseButton.Right);
 
             menuFlyout.IsOpen.Should().BeTrue();
@@ -612,29 +565,22 @@ public sealed class MainWindowLayoutTests : AnimatedGalleryControlTestBase
     {
         await DispatchAsync(() =>
         {
-            using MainWindowTestContext context = new();
+            using MainWindowTestContext context = new(RegisterModelCatalog);
             MainWindow window = context.Window;
-            window.Show();
-            window.CaptureRenderedFrame();
-
-            Border panelContent = window
-                .FindControl<Border>("GenerationPanelContent")
-                ?? throw new InvalidOperationException("Generation panel content was not found.");
-            AnimatedContextMenuFlyout menuFlyout = panelContent.Resources["GenerationPanelContextFlyout"]
-                .Should()
-                .BeOfType<AnimatedContextMenuFlyout>()
-                .Subject;
-            ComboBox resolutionComboBox = window
+            AnimatedContextMenuFlyout menuFlyout = ShowGenerationPanel(window).Menu;
+            ComboBox modelComboBox = window
                 .GetVisualDescendants()
                 .OfType<ComboBox>()
                 .Single(comboBox => string.Equals(
                     comboBox.Name,
-                    "ResolutionComboBox",
+                    "ModelComboBox",
                     StringComparison.Ordinal));
-            Point comboBoxPoint = resolutionComboBox.TranslatePoint(
-                new Point(resolutionComboBox.Bounds.Width / 2d, resolutionComboBox.Bounds.Height / 2d),
+            Point comboBoxPoint = modelComboBox.TranslatePoint(
+                new Point(modelComboBox.Bounds.Width / 2d, modelComboBox.Bounds.Height / 2d),
                 window)
-                ?? throw new InvalidOperationException("Resolution combo box position was not found.");
+                ?? throw new InvalidOperationException("Model combo box position was not found.");
+            Visual hit = window.InputHitTest(comboBoxPoint).Should().BeAssignableTo<Visual>().Subject;
+            hit.GetSelfAndVisualAncestors().Should().Contain(modelComboBox);
             int openedCount = 0;
             menuFlyout.Opened += OnMenuFlyoutOpened;
 
@@ -694,7 +640,7 @@ public sealed class MainWindowLayoutTests : AnimatedGalleryControlTestBase
                     "The update toast anchor position is unavailable.");
 
             uiScaleService.SetScale(UiScale);
-            window.CaptureRenderedFrame();
+            window.UpdateLayout();
 
             Point anchorAfterScaleChange = toastHost.TranslatePoint(
                 new Point(toastHost.Bounds.Width, toastHost.Bounds.Height),
@@ -947,12 +893,7 @@ public sealed class MainWindowLayoutTests : AnimatedGalleryControlTestBase
     {
         await DispatchAsync(async () =>
         {
-            ImageModelOptionCatalog modelCatalog = new();
-            modelCatalog.Initialize(ApiModelMetadataTestCatalog.LoadCatalog());
-            using MainWindowTestContext context = new(services =>
-            {
-                services.AddSingleton<IImageModelOptionCatalog>(modelCatalog);
-            });
+            using MainWindowTestContext context = new(RegisterModelCatalog);
             MainWindow window = context.Window;
             MainWindowViewModel viewModel = window.DataContext
                 .Should()
@@ -1192,11 +1133,9 @@ public sealed class MainWindowLayoutTests : AnimatedGalleryControlTestBase
     {
         await DispatchAsync(async () =>
         {
-            ImageModelOptionCatalog modelCatalog = new();
-            modelCatalog.Initialize(ApiModelMetadataTestCatalog.LoadCatalog());
             using MainWindowTestContext context = new(services =>
             {
-                services.AddSingleton<IImageModelOptionCatalog>(modelCatalog);
+                RegisterModelCatalog(services);
                 services.AddSingleton<IUiScaleService>(new RecordingUiScaleService(1d));
             });
             MainWindow window = context.Window;
@@ -1312,7 +1251,7 @@ public sealed class MainWindowLayoutTests : AnimatedGalleryControlTestBase
             .Subject;
 
         await viewModel.ApplicationUpdate.StartMonitoringCommand.ExecuteAsync(null);
-        window.CaptureRenderedFrame();
+        window.UpdateLayout();
     }
 
     private static CenteredWidthResizeGrip GetWidthResizeGrip(MainWindow window, HorizontalAlignment alignment)
@@ -1359,6 +1298,27 @@ public sealed class MainWindowLayoutTests : AnimatedGalleryControlTestBase
             messageArguments);
     }
 
+    private static (Border Panel, AnimatedContextMenuFlyout Menu) ShowGenerationPanel(MainWindow window)
+    {
+        window.Theme = window.FindResource(typeof(Window)).Should().BeOfType<ControlTheme>().Subject;
+        window.Show();
+        window.CaptureRenderedFrame();
+
+        Border panel = window.FindControl<Border>("GenerationPanelContent")
+            ?? throw new InvalidOperationException("Generation panel content was not found.");
+        AnimatedContextMenuFlyout menu = panel.Resources["GenerationPanelContextFlyout"]
+            .Should().BeOfType<AnimatedContextMenuFlyout>().Subject;
+
+        return (panel, menu);
+    }
+
+    private static void RegisterModelCatalog(ServiceCollection services)
+    {
+        ImageModelOptionCatalog modelCatalog = new();
+        modelCatalog.Initialize(ApiModelMetadataTestCatalog.LoadCatalog());
+        services.AddSingleton<IImageModelOptionCatalog>(modelCatalog);
+    }
+
     private static void RegisterViewTemplates(
         MainWindow window,
         IServiceProvider serviceProvider,
@@ -1390,8 +1350,7 @@ public sealed class MainWindowLayoutTests : AnimatedGalleryControlTestBase
             bool includeAllViewTemplates = false)
         {
             ServiceCollection services = new();
-            services.AddSingleton(TestApiConfiguration.Create());
-            services.AddIsolatedDesktopServices();
+            services.AddMainWindowTestServices();
             Mock<IAppStateStore> stateStore = new();
             stateStore.Setup(store => store.LoadAsync<GenerationPanelLayoutState>(
                 It.IsAny<IStateSection>(), It.IsAny<CancellationToken>()))

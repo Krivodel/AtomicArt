@@ -22,7 +22,6 @@ using AtomicArt.Desktop.Services.Gallery.State;
 using AtomicArt.Desktop.Services.State;
 using AtomicArt.Desktop.Tests.Common;
 using AtomicArt.Desktop.Tests.Controls.Gallery;
-using AtomicArt.Desktop.Tests.Services;
 using AtomicArt.Desktop.Tests.TestDoubles;
 using AtomicArt.Desktop.ViewModels;
 using AtomicArt.Desktop.ViewModels.Gallery;
@@ -754,8 +753,7 @@ public sealed class GalleryViewTests : AnimatedGalleryControlTestBase
                 DoubleTransition contentTransition = contentTransitions
                     .OfType<DoubleTransition>()
                     .Single();
-                Grid shellContent = scenario.Window.FindControl<Grid>("ShellContentGrid")
-                    ?? throw new InvalidOperationException("Shell content was not found.");
+                Control dropTarget = GetGalleryDropTarget(generationPanelContent);
                 GenerationItemViewModel item = scenario.ViewModel.Gallery.Items.Single();
 
                 selectionOverlay.IsActive.Should().BeFalse();
@@ -768,7 +766,7 @@ public sealed class GalleryViewTests : AnimatedGalleryControlTestBase
                 generationPanelContent.Classes.Should().NotContain("selection-mode");
                 contentTransition.Property.Should().Be(Visual.OpacityProperty);
                 contentTransition.Duration.Should().Be(TimeSpan.FromMilliseconds(180d));
-                ImageDropBehavior.GetIsEnabled(shellContent).Should().BeTrue();
+                ImageDropBehavior.GetIsEnabled(dropTarget).Should().BeTrue();
                 generationPanelContent.Transitions = null;
 
                 scenario.ViewModel.Gallery.ToggleSelectionCommand.Execute(item);
@@ -778,7 +776,7 @@ public sealed class GalleryViewTests : AnimatedGalleryControlTestBase
                 generationPanelContent.Opacity.Should().Be(0d);
                 generationPanelContent.IsHitTestVisible.Should().BeFalse();
                 generationPanelContent.Classes.Should().Contain("selection-mode");
-                ImageDropBehavior.GetIsEnabled(shellContent).Should().BeFalse();
+                ImageDropBehavior.GetIsEnabled(dropTarget).Should().BeFalse();
             }
             finally
             {
@@ -899,8 +897,7 @@ public sealed class GalleryViewTests : AnimatedGalleryControlTestBase
         IAppStateBootstrapper? appStateBootstrapper = null)
     {
         ServiceCollection services = new();
-        services.AddSingleton(TestApiConfiguration.Create());
-        services.AddIsolatedDesktopServices();
+        services.AddMainWindowTestServices();
 
         if (appStateBootstrapper is not null)
         {

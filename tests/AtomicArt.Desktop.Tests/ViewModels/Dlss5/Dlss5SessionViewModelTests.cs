@@ -210,6 +210,29 @@ public sealed class Dlss5SessionViewModelTests : DesktopControlTestBase
     }
 
     [Fact]
+    public async Task CloseCommand_WhileRendering_StopsProgressAnimation()
+    {
+        await DispatchAsync(async () =>
+        {
+            using Dlss5SessionTestContext context = new();
+            await context.ViewModel.RestoreAsync(CancellationToken.None);
+            await context.ViewModel.OpenAsync(CancellationToken.None);
+            Dlss5SessionView view = new() { DataContext = context.ViewModel };
+            Show(view, 1200d, 800d, _ =>
+            {
+                Dlss5ProgressLine progress = view.GetVisualDescendants().OfType<Dlss5ProgressLine>().Single();
+                progress.IsActive.Should().BeTrue();
+
+                context.ViewModel.CloseCommand.Execute(null);
+
+                progress.IsActive.Should().BeFalse();
+                context.ViewModel.IsOpen.Should().BeFalse();
+                context.NativeEngine.Verify(engine => engine.Stop(), Times.Once);
+            });
+        });
+    }
+
+    [Fact]
     public async Task ResultPreviewImage_UsesSourceUntilFirstResultIsAvailable()
     {
         using Dlss5SessionTestContext context = new();

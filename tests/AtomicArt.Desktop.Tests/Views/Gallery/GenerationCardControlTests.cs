@@ -443,11 +443,13 @@ public sealed class GenerationCardControlTests : DesktopControlTestBase
                 ChooseApplicationCommand = new RelayCommand(() => { }),
                 RevealInFolderCommand = new RelayCommand(() => { })
             };
-            Window window = Show(control);
-            Border container = control.FindControl<Border>("GenerationCardContainer")!;
+            Window window = Show(control, 1200d, 800d);
+            Border container = control.FindControl<Border>("GenerationCardContainer")
+                ?? throw new InvalidOperationException("Generation card container was not found.");
             AnimatedContextMenuFlyout flyout = container.ContextFlyout.Should()
                 .BeOfType<AnimatedContextMenuFlyout>().Subject;
-            MenuItem openWithMenuItem = control.FindControl<MenuItem>("OpenWithMenuItem")!;
+            MenuItem openWithMenuItem = control.FindControl<MenuItem>("OpenWithMenuItem")
+                ?? throw new InvalidOperationException("Open with menu item was not found.");
 
             try
             {
@@ -482,7 +484,8 @@ public sealed class GenerationCardControlTests : DesktopControlTestBase
                 openWithMenuItem.IsPointerOver.Should().BeTrue();
                 submenuClosed.Should().BeFalse();
 
-                MenuItem chooseApplication = control.FindControl<MenuItem>("ChooseApplicationMenuItem")!;
+                MenuItem chooseApplication = control.FindControl<MenuItem>("ChooseApplicationMenuItem")
+                    ?? throw new InvalidOperationException("Choose application menu item was not found.");
                 TopLevel submenuRoot = TopLevel.GetTopLevel(chooseApplication)
                     ?? throw new InvalidOperationException("The submenu is not open.");
                 Point chooseApplicationCenter = GenerationCardControlTests.GetMenuItemCenter(

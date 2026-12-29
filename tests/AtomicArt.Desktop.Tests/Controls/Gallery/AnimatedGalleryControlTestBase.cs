@@ -1,7 +1,9 @@
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 
 using AtomicArt.Contracts.Generation;
+using AtomicArt.Desktop.Behaviors;
 using AtomicArt.Desktop.Controls.Gallery;
 using AtomicArt.Desktop.Services.UiAnimation;
 using AtomicArt.Desktop.Tests.Common;
@@ -28,6 +30,12 @@ public abstract class AnimatedGalleryControlTestBase : DesktopControlTestBase
             topLevel => AnimatedGallerySceneTestFactory.Create(topLevel, frameScheduler));
 
         return new AnimatedGallerySceneFactory(servicesFactory);
+    }
+
+    private protected static Control GetGalleryDropTarget(Control child)
+    {
+        return child.GetVisualAncestors().OfType<Control>()
+            .Single(control => ImageDropBehavior.GetTargetKind(control) == ImageDropTargetKind.GalleryImage);
     }
 
     private protected static Canvas GetGalleryPanel(AnimatedGalleryControl control)

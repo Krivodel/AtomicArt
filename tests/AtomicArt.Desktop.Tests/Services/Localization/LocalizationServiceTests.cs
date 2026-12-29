@@ -7,8 +7,6 @@ using CommunityToolkit.Mvvm.Messaging;
 using FluentAssertions;
 using BuiltInLocalizationCatalog = Krivodeling.Localization.Avalonia.BuiltInLocalizationCatalog;
 using LocalizationConstants = Krivodeling.Localization.Avalonia.LocalizationConstants;
-using LocalizationLangPlugin = Krivodeling.Localization.Avalonia.LocalizationLangPlugin;
-using LocalizationTextResolver = Krivodeling.Localization.Avalonia.LocalizationTextResolver;
 using Lang.Avalonia;
 using Xunit;
 
@@ -18,6 +16,7 @@ using AtomicArt.Desktop.Services.Localization;
 using AtomicArt.Desktop.Services.Paths;
 using AtomicArt.Desktop.Tests.Common;
 using AtomicArt.Desktop.Tests.Services;
+using AtomicArt.Desktop.Tests.TestDoubles;
 using AtomicArt.Tests.Common;
 using AtomicArt.Tests.Common.Generation;
 
@@ -405,22 +404,7 @@ public sealed class LocalizationServiceTests : IDisposable
 
     public void Dispose()
     {
-        BuiltInLocalizationCatalog builtIns = BuiltInLocalizationCatalog.FromAssemblies(
-            typeof(LocalizationService).Assembly);
-        LocalizationTextResolver textResolver = new(
-            builtIns.English,
-            builtIns.English);
-        LocalizationLangPlugin plugin = new(textResolver);
-        bool registered = I18nManager.Instance.Register(
-            plugin,
-            builtIns.English.Culture,
-            out string? error);
-
-        if (!registered)
-        {
-            throw new InvalidOperationException(
-                $"Test localization reset failed: {error}");
-        }
+        TestLocalizationTextProvider.RegisterEnglish();
 
         CultureInfo.DefaultThreadCurrentCulture = _originalDefaultCulture;
         CultureInfo.DefaultThreadCurrentUICulture = _originalDefaultUiCulture;
