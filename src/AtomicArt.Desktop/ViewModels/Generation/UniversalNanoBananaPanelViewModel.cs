@@ -31,8 +31,8 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
 {
     public ReadOnlyObservableCollection<ImageModelOption> AvailableModels { get; }
     public ReadOnlyObservableCollection<GenerationOptionViewModel> AspectRatioOptions { get; }
-    public IReadOnlyList<string> AspectRatios => SelectedModel?.AspectRatios ?? [];
-    public IReadOnlyList<string> Resolutions => SelectedModel?.Resolutions ?? [];
+    public IReadOnlyList<string> AspectRatios => ImageOptionsModel?.AspectRatios ?? [];
+    public IReadOnlyList<string> Resolutions => ImageOptionsModel?.Resolutions ?? [];
     public IReadOnlyList<int> GenerationCounts => SelectedModel?.GenerationCounts ?? [];
     public double MinimumTemperature => SelectedModel?.Temperature.Minimum ?? 0d;
     public double MaximumTemperature => SelectedModel?.Temperature.Maximum ?? 0d;
@@ -40,20 +40,20 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
     public double TemperatureStep => SelectedModel?.Temperature.Step ?? 1d;
     public string TemperatureText => GenerationParameterText.FormatTemperature(Temperature, _textProvider);
     public bool SupportsTemperature => (SelectedModel?.SupportsTemperature ?? true)
-        && !IsGptImageModel(SelectedModel?.ProviderModelId);
+        && !UsesGptImageQuality;
     public IReadOnlyList<GenerationOptionViewModel> QualityLevels { get; private set; } = [];
     public bool SupportsQuality => QualityLevels.Count > 0;
     public IReadOnlyList<GenerationOptionViewModel> ComplexityLevels { get; private set; } =
         Array.Empty<GenerationOptionViewModel>();
     public bool SupportsComplexity => ComplexityLevels.Count > 0;
-    public bool UsesGptImageQuality => string.Equals(
-        SelectedModel?.Provider, GenerationProviderIds.OpenRouter, StringComparison.Ordinal)
-        && IsGptImageModel(SelectedModel?.ProviderModelId);
+    public bool UsesGptImageQuality => ImageOptionsModel is { Provider: GenerationProviderIds.OpenRouter or GenerationProviderIds.OpenAI } model
+        && GenerationProviderModelIds.IsGptImageModel(model.ProviderModelId);
     public bool SupportsGenerationOptions => IsLocalCodexSelected || SupportsTemperature || SupportsThinkingLevel
         || SupportsQuality || SupportsComplexity || AdditionalOptions.Count > 0;
     public IReadOnlyList<GenerationModelThinkingLevelMetadataDto> ThinkingLevels =>
         SelectedModel?.Thinking?.Levels ?? [];
     public bool SupportsThinkingLevel => SelectedModel?.Thinking is not null;
+    public ReferenceEditorViewModel ReferenceEditor { get; }
     public ReadOnlyObservableCollection<AttachedImageViewModel> AttachedImages => _attachmentsViewModel.AttachedImages;
     public NanoBanana2QuoteViewModel Quote { get; }
     public string PanelId => GenerationPanelIds.NanoBanana;
@@ -133,8 +133,7 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
     private readonly IApiEndpointService _apiEndpointService;
     private readonly IUiThreadDispatcher _uiThreadDispatcher;
     private readonly IFilePickerService _filePickerService;
-    private readonly ISecretStore _secretStore;
-    private readonly ProviderCredentialResolver? _providerCredentialResolver;
+    private readonly ProviderCredentialResolver _providerCredentialResolver;
     private readonly UniversalNanoBananaPanelModelScope _modelScope;
     private readonly NanoBanana2AttachmentsViewModel _attachmentsViewModel;
     private readonly INanoBanana2GenerationRunner _generationRunner;
@@ -193,7 +192,7 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
 
     public UniversalNanoBananaPanelViewModel(
         IFilePickerService filePickerService,
-        ISecretStore secretStore,
+        ProviderCredentialResolver providerCredentialResolver,
         IGenerationModelCatalogApiClient generationModelCatalogApiClient,
         IImageModelOptionCatalog imageModelOptionCatalog,
         IApiEndpointService apiEndpointService,
@@ -210,13 +209,11 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
         ILocalizationTextProvider textProvider,
         NanoBanana2PanelTextFormatter textFormatter,
         StateWritePolicy stateWritePolicy,
-        LocalCodexSkillCatalog codexSkills,
-        ProviderCredentialResolver? providerCredentialResolver = null,
         LocalCodexAppServer? codexAppServer = null,
         LocalCodexSettings? codexSettings = null)
     {
         ArgumentNullException.ThrowIfNull(filePickerService);
-        ArgumentNullException.ThrowIfNull(secretStore);
+        ArgumentNullException.ThrowIfNull(providerCredentialResolver);
         ArgumentNullException.ThrowIfNull(generationModelCatalogApiClient);
         ArgumentNullException.ThrowIfNull(imageModelOptionCatalog);
         ArgumentNullException.ThrowIfNull(apiEndpointService);
@@ -233,7 +230,6 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
         ArgumentNullException.ThrowIfNull(textProvider);
         ArgumentNullException.ThrowIfNull(textFormatter);
         ArgumentNullException.ThrowIfNull(stateWritePolicy);
-        ArgumentNullException.ThrowIfNull(codexSkills);
 
         _generationModelCatalogApiClient = generationModelCatalogApiClient;
         _imageModelOptionCatalog = imageModelOptionCatalog;
@@ -245,7 +241,6 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
                 _aspectRatioOptions);
         Quote = quote;
         _filePickerService = filePickerService;
-        _secretStore = secretStore;
         _providerCredentialResolver = providerCredentialResolver;
         _codexAppServer = codexAppServer;
         _codexSettings = codexSettings;
@@ -263,11 +258,7 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
         _promptTextSizeController = promptTextSizeController;
         _errorHandler = errorHandler;
         _textProvider = textProvider;
-        _codexSkills = codexSkills;
-        GenerationOptionViewModel noSkill = new(LocalCodexSkill.None, GenerationUiLocalizationKeys.Skill.None, textProvider);
-        CodexSkills = new[] { noSkill }.Concat(_codexSkills.Skills.Select(skill =>
-            new GenerationOptionViewModel(skill.Id, skill.LocalizationKey, textProvider))).ToArray();
-        _selectedCodexSkill = noSkill;
+        ReferenceEditor = new ReferenceEditorViewModel(errorHandler, textProvider);
         _textFormatter = textFormatter;
         _promptStateSaveDelay = stateWritePolicy.DeferredWriteDelay;
         Quote.PropertyChanged += OnQuoteChanged;
@@ -323,18 +314,20 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
             SelectedModel = model;
 
             GenerationRequestSettings? settings = preset.RequestSettings;
-            ApplyCompatibleImageSize(
-                model,
-                settings?.GetString(GenerationParameterNames.AspectRatio) ?? preset.AspectRatio,
-                settings?.GetString(GenerationParameterNames.Resolution) ?? preset.Resolution);
-
             if (IsLocalCodexSelected)
             {
                 ApplyCodexPreset(settings);
             }
-            else if (settings is not null)
+
+            ImageModelOption imageModel = ImageOptionsModel ?? model;
+            ApplyCompatibleImageSize(
+                imageModel,
+                settings?.GetString(GenerationParameterNames.AspectRatio) ?? preset.AspectRatio,
+                settings?.GetString(GenerationParameterNames.Resolution) ?? preset.Resolution);
+
+            if (settings is not null && (!IsLocalCodexSelected || IsCodexApi))
             {
-                ApplyPresetParameters(model, settings);
+                ApplyPresetParameters(imageModel, settings);
             }
 
             if (preset.Prompt is { } prompt)
@@ -384,7 +377,9 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
         ArgumentNullException.ThrowIfNull(message);
 
         Quote.RefreshLocalization();
+        ReferenceEditor.RefreshLocalization();
         OnPropertyChanged(nameof(TemperatureText));
+        OnPropertyChanged(nameof(CodexImageSourceDescription));
         OnPropertyChanged(nameof(AttachmentCounterText));
 
         foreach (GenerationModelParameterViewModel option in AdditionalOptions)
@@ -398,7 +393,7 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
         }
 
         foreach (GenerationOptionViewModel option in QualityLevels.Concat(ComplexityLevels)
-            .Concat(CodexReasoningEfforts).Concat(CodexSkills))
+            .Concat(CodexReasoningEfforts).Concat(CodexImageSources))
         {
             option.RefreshLocalization();
         }
@@ -425,6 +420,7 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
             option.PropertyChanged -= OnAdditionalOptionChanged;
         }
 
+        ReferenceEditor.Dispose();
         Quote.PropertyChanged -= OnQuoteChanged;
 
         if (_codexSettings is not null)
@@ -454,11 +450,6 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
         {
             NotifyCatalogStateChanged();
         }
-    }
-
-    private static bool IsGptImageModel(string? providerModelId)
-    {
-        return GenerationProviderModelIds.IsGptImageModel(providerModelId);
     }
 
     private static GenerationModelThinkingLevelMetadataDto? ResolveThinkingLevelOption(
@@ -797,36 +788,16 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
             NanoBanana2GenerationParameters parameters = CreateGenerationParameters();
             await SavePanelStateAsync(nameof(GenerateAsync), ct);
             ImageModelOption selectedModel = parameters.SelectedModel;
-            string providerCredential = string.Empty;
+            ProviderCredentialResolution credentialResolution = await _providerCredentialResolver
+                .ResolveAsync(parameters.CodexTurnOptions?.ApiImageModel ?? selectedModel, ct);
 
-            if (_providerCredentialResolver is not null)
+            if (credentialResolution.MissingCredentialMessageKey is not null)
             {
-                ProviderCredentialResolution credentialResolution = await _providerCredentialResolver
-                    .ResolveAsync(selectedModel, ct);
-
-                if (credentialResolution.MissingCredentialMessageKey is not null)
-                {
-                    SetLocalizedErrorMessage(credentialResolution.MissingCredentialMessageKey);
-
-                    return;
-                }
-
-                providerCredential = credentialResolution.Credential ?? string.Empty;
+                SetLocalizedErrorMessage(credentialResolution.MissingCredentialMessageKey);
+                return;
             }
-            else if (string.Equals(selectedModel.Provider, GenerationProviderIds.Google, StringComparison.Ordinal))
-            {
-                string? storedCredential = await _secretStore
-                    .GetSecretAsync(GoogleApiKeySettingDefinition.SecretNameValue, ct);
 
-                if (string.IsNullOrWhiteSpace(storedCredential))
-                {
-                    SetLocalizedErrorMessage(GenerationUiLocalizationKeys.Errors.GoogleApiKeyMissing);
-
-                    return;
-                }
-
-                providerCredential = storedCredential.Trim();
-            }
+            string providerCredential = credentialResolution.Credential ?? string.Empty;
 
             if (addingVariants && (!ReferenceEquals(Chat, chat) || chat?.ConversationVersion != conversationVersion
                 || !RequiresChatBranchSelection))
@@ -927,6 +898,7 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
         CancellationToken ct)
     {
         _attachmentsViewModel.MoveAttachment(request.AttachedImage, request.TargetIndex);
+        SynchronizeEditorReference();
 
         await SavePanelStateAsync(nameof(ReorderAttachmentAsync), ct);
     }
@@ -994,8 +966,7 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
         return GenerationPanelOptionCompatibility.ResolveString(
             quality,
             supportedValues,
-            defaultValue)
-                    .Value;
+            defaultValue).Value;
     }
 
     private void UpdateQualityOptions()
@@ -1012,7 +983,7 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
 
     private GenerationModelParameterMetadataDto? FindParameter(string name)
     {
-        return SelectedModel?.Parameters?.FirstOrDefault(parameter => string.Equals(
+        return ImageOptionsModel?.Parameters?.FirstOrDefault(parameter => string.Equals(
             parameter.Name,
             name,
             StringComparison.Ordinal));
@@ -1112,11 +1083,21 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
             SupportsTemperature,
             SupportsComplexity ? SelectedComplexity?.ToLowerInvariant() : null,
             CreateCodexTurnOptions(),
-            AdditionalParameters: AdditionalOptions.Count > 0 ? GetAdditionalParameterValues() : null);
+            AdditionalParameters: AdditionalOptions.Count > 0 ? GetAdditionalParameterValues() : null,
+            EditLayer: ReferenceEditor.AppliedLayer);
+    }
+
+    private void SynchronizeEditorReference()
+    {
+        AttachedImageViewModel? first = ImageOptionsModel?.Provider == GenerationProviderIds.OpenAI
+            ? AttachedImages.FirstOrDefault()
+            : null;
+        ReferenceEditor.SetReference(first is { IsReady: true } ? first : null);
     }
 
     private void RefreshAttachmentState()
     {
+        SynchronizeEditorReference();
         OnPropertyChanged(nameof(AttachmentCounterText));
         OnPropertyChanged(nameof(IsAttachmentLimitReached));
         PickImageCommand.NotifyCanExecuteChanged();
@@ -1146,14 +1127,14 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
 
     private void RefreshPricePreview()
     {
-        if (!CanRefreshPricePreview())
+        if (!CanRefreshPricePreview() || SelectedModel is null)
         {
             return;
         }
 
         try
         {
-            Quote.Refresh(CreateGenerationParameters());
+            Quote.Refresh(SelectedModel.Pricing, Prompt, SelectedResolution, GenerationCount, AttachedImages.Count);
         }
         catch (Exception ex)
         {
@@ -1253,6 +1234,7 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
 
         try
         {
+            UpdateCodexImageSources();
             SelectedModel = supportedModels.Count > 0
                 ? supportedModels.FirstOrDefault(model => model.Id == selectedModelId)
                     ?? GenerationPanelOptionDefaults.GetDefaultModel(supportedModels)
@@ -1323,12 +1305,12 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
         {
             _rememberedThinkingLevelValue = state.ThinkingLevel;
             RestoreCodexSelection(state.CodexTextModelId, state.CodexReasoningEffort);
-            RestoreCodexSkill(state.CodexSkillId);
+            RestoreCodexImageSource(state.CodexImageModelId);
             SelectedModel = selectedModel;
             SelectedQuality = ResolveQuality(state.Quality);
             SelectedComplexity = ResolveComplexity(state.Complexity);
             ApplyAdditionalParameterValues(state.AdditionalParameters);
-            ApplyCompatibleImageSize(selectedModel, state.AspectRatio, state.Resolution);
+            ApplyCompatibleImageSize(ImageOptionsModel ?? selectedModel, state.AspectRatio, state.Resolution);
             Temperature = GenerationPanelOptionCompatibility.ResolveTemperature(
                 state.Temperature,
                 selectedModel.Temperature)
@@ -1459,7 +1441,7 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
                 ?? _rememberedThinkingLevelValue,
             CodexTextModelId = _savedCodexModelId,
             CodexReasoningEffort = _savedCodexEffort,
-            CodexSkillId = SelectedCodexSkillId,
+            CodexImageModelId = SelectedCodexImageSource?.Value,
             GenerationCount = GenerationCount,
             Prompt = Prompt,
             Attachments = _attachmentsViewModel.GetAttachmentStates()
@@ -1599,6 +1581,9 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
         OnPropertyChanged(nameof(ModelId));
         OnPropertyChanged(nameof(DisplayName));
         OnPropertyChanged(nameof(IsLocalCodexSelected));
+        OnPropertyChanged(nameof(IsCodexApi));
+        OnPropertyChanged(nameof(CodexImageSourceDescription));
+        OnPropertyChanged(nameof(HasCodexImageChoice));
         OnPropertyChanged(nameof(AspectRatios));
         OnPropertyChanged(nameof(AspectRatioOptions));
         OnPropertyChanged(nameof(Resolutions));
@@ -1683,8 +1668,13 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
         }
 
         EnsureCodexModelsLoaded();
+        RefreshImageOptions();
+    }
 
-        if (value is null)
+    private void RefreshImageOptions()
+    {
+        SynchronizeEditorReference();
+        if (ImageOptionsModel is not { } imageModel)
         {
             ResetSelectedModelValues();
 
@@ -1698,7 +1688,7 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
             ?? _rememberedThinkingLevelValue;
         int previousGenerationCount = GenerationCount;
 
-        UpdateAspectRatioOptions(value);
+        UpdateAspectRatioOptions(imageModel);
 
         bool wasPanelStateSaveSuppressed = _suppressPanelStateSave;
         bool wasPricePreviewRefreshSuppressed = _suppressPricePreviewRefresh;
@@ -1720,7 +1710,7 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
             NotifySelectedModelMetadataChanged();
 
             ApplyCompatibleSelectionValues(
-                value,
+                imageModel,
                 previousAspectRatio,
                 previousResolution,
                 previousTemperature,
@@ -1738,7 +1728,7 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
         AttachImageInputsCommand.NotifyCanExecuteChanged();
         NotifyGenerationCommandsCanExecuteChanged();
         RefreshPricePreviewUnlessSuppressed();
-        SchedulePanelStateSave(nameof(OnSelectedModelChanged));
+        SchedulePanelStateSave(nameof(RefreshImageOptions));
     }
 
     partial void OnSelectedAspectRatioChanged(string value)

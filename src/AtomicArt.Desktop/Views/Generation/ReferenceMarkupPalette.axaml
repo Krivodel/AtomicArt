@@ -1,0 +1,106 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:editing="using:AtomicArt.Desktop.Controls.Generation"
+             xmlns:generation="using:AtomicArt.Desktop.ViewModels.Generation"
+             xmlns:i18n="https://codewf.com"
+             xmlns:resources="using:AtomicArt.Desktop.Resources"
+             xmlns:system="clr-namespace:System;assembly=System.Runtime"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="AtomicArt.Desktop.Views.Generation.ReferenceMarkupPalette"
+             x:DataType="generation:ReferenceEditorViewModel">
+    <UserControl.Resources>
+        <ConicGradientBrush x:Key="Spectrum" Angle="90">
+            <GradientStop Offset="0" Color="Red" />
+            <GradientStop Offset="0.166667" Color="Yellow" />
+            <GradientStop Offset="0.333333" Color="Lime" />
+            <GradientStop Offset="0.5" Color="Cyan" />
+            <GradientStop Offset="0.666667" Color="Blue" />
+            <GradientStop Offset="0.833333" Color="Magenta" />
+            <GradientStop Offset="1" Color="Red" />
+        </ConicGradientBrush>
+    </UserControl.Resources>
+    <UserControl.Styles>
+        <Style Selector="TextBox.danger-text">
+            <Setter Property="Foreground" Value="{StaticResource MetadataFailedBrush}" />
+        </Style>
+        <Style Selector="ListBox.swatches ListBoxItem">
+            <Setter Property="Padding" Value="3" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="Margin" Value="1" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <ControlTemplate x:DataType="ListBoxItem">
+                    <Border x:Name="ColorRing"
+                            Padding="{TemplateBinding Padding}"
+                            BorderBrush="Transparent"
+                            BorderThickness="2"
+                            CornerRadius="16">
+                        <ContentPresenter Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}" />
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+        </Style>
+        <Style Selector="ListBox.swatches ListBoxItem:pointerover /template/ Border#ColorRing">
+            <Setter Property="BorderBrush" Value="{StaticResource MetadataSecondaryTextBrush}" />
+        </Style>
+        <Style Selector="ListBox.swatches ListBoxItem:selected /template/ Border#ColorRing">
+            <Setter Property="BorderBrush" Value="{StaticResource MetadataRepeatBrush}" />
+        </Style>
+    </UserControl.Styles>
+    <StackPanel Orientation="Horizontal" Spacing="6">
+        <ListBox VerticalAlignment="Center"
+                 Classes="swatches"
+                 Background="Transparent"
+                 BorderThickness="0"
+                 ItemsSource="{x:Static generation:ReferenceEditorViewModel.Colors}"
+                 SelectedIndex="{Binding SelectedSwatch, Mode=TwoWay}">
+            <ListBox.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <StackPanel Orientation="Horizontal" />
+                </ItemsPanelTemplate>
+            </ListBox.ItemsPanel>
+            <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="system:String">
+                    <Border Width="20" Height="20" Background="{Binding}" CornerRadius="10" />
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+        <Button Width="32"
+                Height="32"
+                VerticalAlignment="Center"
+                Classes="Icon"
+                CornerRadius="16"
+                AutomationProperties.Name="{i18n:I18n {x:Static resources:GenerationUiLocalizationKeys+Editor.Color}}">
+            <Panel Width="24" Height="24">
+                <Ellipse Fill="{StaticResource Spectrum}" />
+                <Ellipse Margin="4" Fill="{Binding SelectedColor}" Stroke="{StaticResource MetadataPreviewBrush}" StrokeThickness="2" />
+            </Panel>
+            <Button.Flyout>
+                <Flyout Placement="Bottom">
+                    <Border Padding="14"
+                            Background="{StaticResource MetadataSurfaceBrush}"
+                            BorderBrush="{StaticResource MetadataDividerBrush}"
+                            BorderThickness="{StaticResource ShellBorderThickness}"
+                            CornerRadius="{StaticResource OverlayCornerRadius}">
+                        <StackPanel Width="232" Spacing="12">
+                            <editing:MarkupColorWheel Height="232"
+                                                      Cursor="Cross"
+                                                      Spectrum="{StaticResource Spectrum}"
+                                                      SelectedColor="{Binding SelectedColor, Mode=TwoWay}" />
+                            <Grid ColumnDefinitions="40,*" ColumnSpacing="10">
+                                <Border Background="{Binding SelectedColor}" CornerRadius="{StaticResource ShellCornerRadius}" />
+                                <TextBox Grid.Column="1"
+                                         VerticalContentAlignment="Center"
+                                         Classes.danger-text="{Binding HasColorError}"
+                                         MaxLength="7"
+                                         AutomationProperties.Name="HEX"
+                                         Text="{Binding ColorHex, Mode=TwoWay}" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </Flyout>
+            </Button.Flyout>
+        </Button>
+    </StackPanel>
+</UserControl>

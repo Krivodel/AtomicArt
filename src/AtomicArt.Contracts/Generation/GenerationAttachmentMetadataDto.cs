@@ -6,4 +6,5 @@ public sealed record GenerationAttachmentMetadataDto(
     string ContentType,
     long ByteLength,
     int PixelWidth = 0,
-    int PixelHeight = 0);
+    int PixelHeight = 0,
+    GenerationEditLayerKind? EditLayer = null);

@@ -35,27 +35,11 @@ internal sealed class OpenRouterImageResponseMetadataReader : IDisposable
             using JsonDocument document = JsonDocument.Parse(
                 _filter.Complete(),
                 new JsonDocumentOptions { MaxDepth = _maximumStructureDepth });
-            JsonElement root = document.RootElement;
-
-            if (root.ValueKind != JsonValueKind.Object
-                || !root.TryGetProperty("data", out JsonElement images)
-                || images.ValueKind != JsonValueKind.Array
-                || images.GetArrayLength() == 0)
-            {
-                throw CreateInvalidResponseException("The OpenRouter image response did not contain images.");
-            }
-
+            JsonElement images = ImageApiResponse.ReadImages(document.RootElement, CreateInvalidResponseException);
             string contentType = GenerationImageContentTypes.Png;
 
             foreach (JsonElement image in images.EnumerateArray())
             {
-                if (image.ValueKind != JsonValueKind.Object
-                    || !image.TryGetProperty("b64_json", out JsonElement imageData)
-                    || imageData.ValueKind != JsonValueKind.String)
-                {
-                    throw CreateInvalidResponseException("The OpenRouter image response contains invalid image data.");
-                }
-
                 if (!image.TryGetProperty("media_type", out JsonElement mediaType))
                 {
                     contentType = GenerationImageContentTypes.Png;

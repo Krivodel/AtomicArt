@@ -15,6 +15,7 @@ internal sealed class LocalCodexInputPreparation : IDisposable
     private readonly ILocalizationTextProvider _text;
     private readonly Guid _leaseId = Guid.NewGuid();
     private readonly List<object> _inputs = [];
+    private readonly List<GenerationReference> _historyImages = [];
     private readonly Dictionary<string, string> _files = new(StringComparer.Ordinal);
 
     internal LocalCodexInputPreparation(
@@ -33,20 +34,24 @@ internal sealed class LocalCodexInputPreparation : IDisposable
     }
 
     internal async Task PrepareAsync(
-        ImageGenerationRequestDto request, GenerationChatHistory? history, CancellationToken ct)
+        ImageGenerationRequestDto request, GenerationChatHistory? history, CancellationToken ct,
+        ImageModelOption? apiImageModel = null)
     {
         ArgumentNullException.ThrowIfNull(request);
 
         if (history is not null)
         {
-            foreach (GenerationChatSkill skill in history.Messages.Select(message => message.Skill)
-                .OfType<GenerationChatSkill>().DistinctBy(skill => skill.Id, StringComparer.Ordinal))
+            if (apiImageModel is null)
             {
-                _inputs.Add(new
+                foreach (GenerationChatSkill skill in history.Messages.Select(message => message.Skill)
+                    .OfType<GenerationChatSkill>().DistinctBy(skill => skill.Id, StringComparer.Ordinal))
                 {
-                    type = "text",
-                    text = JsonSerializer.Serialize(new { role = "user", skill = new { name = skill.Id, content = skill.Content } }, HistoryOptions)
-                });
+                    _inputs.Add(new
+                    {
+                        type = "text",
+                        text = JsonSerializer.Serialize(new { role = "user", skill = new { name = skill.Id, content = skill.Content } }, HistoryOptions)
+                    });
+                }
             }
 
             await _references.RetainReadPathsAsync(_leaseId, history.Messages.SelectMany(message => message.Images), ct)
@@ -54,11 +59,11 @@ internal sealed class LocalCodexInputPreparation : IDisposable
 
             foreach (GenerationChatMessage message in history.Messages)
             {
-                _inputs.Add(new { type = "text", text = SerializeHistoryMessage(message) });
+                _inputs.Add(new { type = "text", text = SerializeHistoryMessage(message, apiImageModel) });
 
                 foreach (GenerationReference reference in message.Images)
                 {
-                    await AddImageAsync(reference, ct).ConfigureAwait(false);
+                    await AddImageAsync(reference, ct, apiImageModel is null ? null : _historyImages).ConfigureAwait(false);
                 }
             }
         }
@@ -87,7 +92,42 @@ internal sealed class LocalCodexInputPreparation : IDisposable
         }
     }
 
-    private static string SerializeHistoryMessage(GenerationChatMessage message)
+    internal async Task<ImageGenerationRequestDto> CreateImageRequestAsync(
+        ImageGenerationRequestDto request, ImageModelOption model, LocalCodexImagePrompt imagePrompt, CancellationToken ct)
+    {
+        if (!LocalCodexImageModel.IsApiImageSource(model)
+            || request.AttachedImages.Count + imagePrompt.PreviousImages.Count > model.MaxAttachedImages)
+        {
+            throw new GenerationAttemptException(
+                "Invalid Codex image model or reference count.", GenerationProtocolErrorCodes.InvalidParameters, false);
+        }
+
+        List<AttachedImageDto> attachments = [.. request.AttachedImages];
+        foreach (int index in imagePrompt.PreviousImages)
+        {
+            if (index < 1 || index > _historyImages.Count)
+            {
+                throw new GenerationAttemptException(
+                    "The selected history image is unavailable.", GenerationProtocolErrorCodes.InvalidParameters, false);
+            }
+
+            AttachedImageDto attachment = await _references.LoadAsync(_historyImages[index - 1], ct).ConfigureAwait(false)
+                ?? throw new GenerationAttemptException(
+                    "A Codex conversation image is unavailable.", GenerationProtocolErrorCodes.InvalidParameters, false);
+            attachments.Add(attachment);
+        }
+
+        return request with
+        {
+            ModelId = model.Id,
+            Prompt = imagePrompt.Prompt,
+            AttachedImages = attachments,
+            IncludeTemperature = false,
+            ThinkingLevel = null
+        };
+    }
+
+    private static string SerializeHistoryMessage(GenerationChatMessage message, ImageModelOption? apiImageModel)
     {
         Dictionary<string, object?> entry = new(StringComparer.Ordinal)
         {
@@ -97,7 +137,7 @@ internal sealed class LocalCodexInputPreparation : IDisposable
 
         if (message.IsAssistant)
         {
-            IReadOnlyList<JsonElement> toolCalls = GetSkillReferenceCalls(message.ToolEvents);
+            IReadOnlyList<JsonElement> toolCalls = apiImageModel is null ? GetSkillReferenceCalls(message.ToolEvents) : [];
 
             if (toolCalls.Count > 0)
             {
@@ -171,7 +211,7 @@ internal sealed class LocalCodexInputPreparation : IDisposable
         return calls;
     }
 
-    private async Task AddImageAsync(GenerationReference reference, CancellationToken ct)
+    private async Task AddImageAsync(GenerationReference reference, CancellationToken ct, List<GenerationReference>? numbered = null)
     {
         if (string.Equals(reference.ContentType, GeneratedImageTiff.ContentType, StringComparison.OrdinalIgnoreCase))
         {
@@ -185,7 +225,7 @@ internal sealed class LocalCodexInputPreparation : IDisposable
 
             foreach (GenerationReference page in expanded)
             {
-                await AddImageAsync(page, ct).ConfigureAwait(false);
+                await AddImageAsync(page, ct, numbered).ConfigureAwait(false);
             }
 
             return;
@@ -197,6 +237,12 @@ internal sealed class LocalCodexInputPreparation : IDisposable
                 ?? throw new GenerationAttemptException(
                     "A Codex conversation image is unavailable.", GenerationProtocolErrorCodes.InvalidParameters, false);
             _files.Add(reference.Hash, path);
+        }
+
+        if (numbered is not null)
+        {
+            numbered.Add(reference);
+            _inputs.Add(new { type = "text", text = $"Previous image {numbered.Count}:" });
         }
 
         _inputs.Add(new { type = "localImage", path });

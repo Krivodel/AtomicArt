@@ -18,6 +18,7 @@ public static class SettingsLocalizationKeys
     {
         public const string Server = "Settings.Connection.Server";
         public const string Google = "Settings.Connection.Google";
+        public const string OpenAI = "Settings.Connection.OpenAI";
         public const string OpenRouter = "Settings.Connection.OpenRouter";
         public const string ApiKey = "Settings.Connection.ApiKey";
         public const string ManagementKey = "Settings.Connection.ManagementKey";
@@ -40,6 +41,11 @@ public static class SettingsLocalizationKeys
     public static class GoogleApiKey
     {
         public const string Label = "Settings.GoogleApiKey.Label";
+    }
+
+    public static class OpenAIApiKey
+    {
+        public const string Label = "Settings.OpenAIApiKey.Label";
     }
 
     public static class OpenRouterApiKey

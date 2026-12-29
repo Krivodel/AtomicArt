@@ -66,16 +66,10 @@ internal static class PreviewBitmapDecoder
         using SKCodec codec = SKCodec.Create(managedStream)
             ?? throw new InvalidDataException(
                 "Preview image dimensions could not be read.");
-        SKImageInfo imageInfo = codec.Info;
-        bool swapDimensions = codec.EncodedOrigin is SKEncodedOrigin.LeftTop
-            or SKEncodedOrigin.RightTop
-            or SKEncodedOrigin.RightBottom
-            or SKEncodedOrigin.LeftBottom;
+        SKSizeI sizeAfterOrientation = AttachedImageCodecInfo.FromCodec(codec).OrientedSize;
         ct.ThrowIfCancellationRequested();
 
-        return swapDimensions
-            ? new PixelSize(imageInfo.Height, imageInfo.Width)
-            : new PixelSize(imageInfo.Width, imageInfo.Height);
+        return new PixelSize(sizeAfterOrientation.Width, sizeAfterOrientation.Height);
     }
 
     private static Bitmap DecodeReducedBitmap(

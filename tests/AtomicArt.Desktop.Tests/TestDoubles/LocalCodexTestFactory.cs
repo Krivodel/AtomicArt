@@ -1,23 +1,20 @@
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 
+using AtomicArt.Desktop.Services;
 using AtomicArt.Desktop.Services.Generation.LocalCodex;
+using AtomicArt.Tests.Common.Generation;
 using AtomicArt.Desktop.Tests.Services;
 
 namespace AtomicArt.Desktop.Tests.TestDoubles;
 
 internal static class LocalCodexTestFactory
 {
-    public static IEnumerable<object[]> RegisteredSkillIds => CreateSkillCatalog().Skills
-        .Select(skill => new object[] { skill.Id });
-
-    internal static LocalCodexSkillCatalog CreateSkillCatalog()
+    internal static ImageModelOptionCatalog CreateCatalog()
     {
-        ServiceCollection services = new();
-        services.AddLocalCodexSkills();
-        using ServiceProvider provider = services.BuildServiceProvider();
+        ImageModelOptionCatalog catalog = new(new LocalCodexSettings());
+        catalog.Initialize(ApiModelMetadataTestCatalog.LoadCatalog());
 
-        return provider.GetRequiredService<LocalCodexSkillCatalog>();
+        return catalog;
     }
 
     internal static LocalCodexAppServer CreateAppServer()

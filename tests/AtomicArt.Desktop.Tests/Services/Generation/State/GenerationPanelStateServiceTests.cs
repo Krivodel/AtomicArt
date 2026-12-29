@@ -38,7 +38,7 @@ public sealed class GenerationPanelStateServiceTests
                 [GenerationParameterNames.Background] = JsonSerializer.SerializeToElement("transparent")
             },
             ThinkingLevel = "high",
-            CodexSkillId = ImageGenCodexSkillDefinition.SkillId,
+            CodexImageModelId = "gpt-image-2-6-flare",
             Prompt = FirstPrompt
         };
         GenerationPanelState secondState = new()
@@ -81,10 +81,39 @@ public sealed class GenerationPanelStateServiceTests
         savedState.Panels[FirstPanelId].AdditionalParameters?[GenerationParameterNames.Background].GetString()
             .Should().Be("transparent");
         savedState.Panels[FirstPanelId].ThinkingLevel.Should().Be("high");
-        savedState.Panels[FirstPanelId].CodexSkillId.Should().Be(ImageGenCodexSkillDefinition.SkillId);
+        savedState.Panels[FirstPanelId].CodexImageModelId.Should().Be("gpt-image-2-6-flare");
         savedState.Panels.Should().ContainKey(SecondPanelId)
             .WhoseValue.Prompt.Should().Be(SecondPrompt);
         savedState.Panels[SecondPanelId].Attachments.Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData("gpt-image-2-6-flare", "3:2", "4K")]
+    [InlineData("gpt-image-2-6-sunburst", "3:2", "4K")]
+    [InlineData("openrouter-gpt-image-2-6-flare", "auto", "auto")]
+    [InlineData(null, "auto", "auto")]
+    public async Task SaveAsync_WithCodexImageSource_NormalizesSizeAgainstTheSelectedImageModel(
+        string? sourceId, string expectedAspectRatio, string expectedResolution)
+    {
+        const string panelId = GenerationPanelIds.NanoBanana;
+        RecordingStateWriteScheduler scheduler = new();
+        GenerationPanelStateService service = new(new StubAppStateStore(new GenerationPanelsState()),
+            scheduler, LocalCodexTestFactory.CreateCatalog(), new GenerationPanelStateSection());
+        GenerationPanelState state = new()
+        {
+            PanelId = panelId,
+            SelectedModelId = LocalCodexImageModel.Id,
+            CodexImageModelId = sourceId,
+            AspectRatio = "3:2",
+            Resolution = "4K"
+        };
+
+        await service.SaveAsync(panelId, state, CancellationToken.None);
+        GenerationPanelState restored = await service.LoadAsync(panelId, CancellationToken.None);
+
+        restored.SelectedModelId.Should().Be(LocalCodexImageModel.Id);
+        restored.AspectRatio.Should().Be(expectedAspectRatio);
+        restored.Resolution.Should().Be(expectedResolution);
     }
 
     [Fact]
@@ -99,7 +128,7 @@ public sealed class GenerationPanelStateServiceTests
                 Resolution = "missing-resolution",
                 GenerationCount = 999,
                 ThinkingLevel = "missing-thinking",
-                CodexSkillId = ImageGenCodexSkillDefinition.SkillId,
+                CodexImageModelId = "gpt-image-2-6-flare",
                 Prompt = FirstPrompt
             });
 
@@ -110,7 +139,7 @@ public sealed class GenerationPanelStateServiceTests
         state.Temperature.Should().Be(
             ApiModelMetadataTestCatalog.LoadNanoBanana2Metadata().Temperature.Default);
         state.ThinkingLevel.Should().Be("minimal");
-        state.CodexSkillId.Should().Be(ImageGenCodexSkillDefinition.SkillId);
+        state.CodexImageModelId.Should().Be("gpt-image-2-6-flare");
         state.GenerationCount.Should().Be(1);
         state.Prompt.Should().Be(FirstPrompt);
     }

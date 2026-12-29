@@ -8,19 +8,7 @@ internal sealed class OpenRouterImageFailureClassifier
 {
     public ImageGenerationProviderFailureKind GetFailureKind(HttpStatusCode statusCode)
     {
-        return statusCode switch
-        {
-            HttpStatusCode.BadRequest => ImageGenerationProviderFailureKind.RequestRejected,
-            HttpStatusCode.Unauthorized => ImageGenerationProviderFailureKind.Authentication,
-            HttpStatusCode.Forbidden => ImageGenerationProviderFailureKind.Authorization,
-            HttpStatusCode.NotFound => ImageGenerationProviderFailureKind.ResourceNotFound,
-            (HttpStatusCode)429 => ImageGenerationProviderFailureKind.RateLimited,
-            HttpStatusCode.InternalServerError => ImageGenerationProviderFailureKind.InternalError,
-            HttpStatusCode.BadGateway => ImageGenerationProviderFailureKind.InvalidResponse,
-            HttpStatusCode.ServiceUnavailable => ImageGenerationProviderFailureKind.Unavailable,
-            HttpStatusCode.GatewayTimeout => ImageGenerationProviderFailureKind.Timeout,
-            _ => ImageGenerationProviderFailureKind.Unknown
-        };
+        return ImageGenerationHttpStatus.GetFailureKind(statusCode);
     }
 
     public bool IsRetryable(HttpStatusCode statusCode)

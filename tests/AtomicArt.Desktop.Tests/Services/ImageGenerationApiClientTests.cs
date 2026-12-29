@@ -73,8 +73,11 @@ public sealed class ImageGenerationApiClientTests
         Directory.GetFiles(pathProvider.ArtDirectory).Should().Equal(imagePath);
     }
 
-    [Fact]
-    public async Task CreateGenerationAsync_WithMultipleImages_SavesSeparatePngFilesInResponseOrder()
+    [Theory]
+    [InlineData(GenerationProviderIds.OpenRouter, 1, SKEncodedImageFormat.Jpeg, GenerationImageContentTypes.Jpeg)]
+    [InlineData(GenerationProviderIds.OpenAI, 2, SKEncodedImageFormat.Png, GenerationImageContentTypes.Png)]
+    public async Task CreateGenerationAsync_WithMultipleImages_SavesSeparatePngFilesInResponseOrder(
+        string provider, int resultCount, SKEncodedImageFormat format, string mediaType)
     {
         using TemporaryDirectory directory = new(
             typeof(ImageGenerationApiClientTests),
@@ -85,13 +88,13 @@ public sealed class ImageGenerationApiClientTests
             GenerationImageFormatRegistryTestFactory.Create(),
             new GenerationImageFileNamePolicy(),
             TestApiConfiguration.CreateTrustedFileStreamFactory());
-        byte[] first = EncodedImageTestData.Create(1, 1, SKColors.Red, SKEncodedImageFormat.Jpeg);
+        byte[] first = EncodedImageTestData.Create(1, 1, SKColors.Red, format);
         byte[] second = EncodedImageTestData.Create(1, 1, SKColors.Blue);
         string responseJson = JsonSerializer.Serialize(new
         {
             data = new[]
             {
-                new { b64_json = Convert.ToBase64String(first), media_type = GenerationImageContentTypes.Jpeg },
+                new { b64_json = Convert.ToBase64String(first), media_type = mediaType },
                 new { b64_json = Convert.ToBase64String(second), media_type = GenerationImageContentTypes.Png }
             }
         });
@@ -99,7 +102,7 @@ public sealed class ImageGenerationApiClientTests
         handler.Protected()
             .Setup<Task<HttpResponseMessage>>(
                 "SendAsync", ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>())
-            .ReturnsAsync(CreateSuccessfulStreamingResponse(responseJson));
+            .ReturnsAsync(CreateSuccessfulStreamingResponse(responseJson, provider: provider, resultCount: resultCount));
         using HttpClient httpClient = new(handler.Object);
         JsonBase64ProviderResponseImageDecoder decoder = new(TestApiConfiguration.CreateGenerationOptionsWrapper());
         ImageGenerationApiClient apiClient = CreateApiClient(httpClient, resultStore, decoder);
@@ -325,6 +328,31 @@ public sealed class ImageGenerationApiClientTests
         handler.RequestBody.Should().NotContain("\\u6771");
     }
 
+    [Theory]
+    [InlineData(GenerationEditLayerKind.Mask)]
+    [InlineData(GenerationEditLayerKind.Markup)]
+    public async Task CreateGenerationAsync_WithOpenAIEditLayer_AddsSeparateTypedFileAfterReferences(
+        GenerationEditLayerKind kind)
+    {
+        CapturingHttpMessageHandler handler = new(
+            """{"status":400,"code":"GENERATION_INVALID_PARAMETERS","retryable":false}""", HttpStatusCode.BadRequest);
+        using HttpClient httpClient = new(handler);
+        ImageGenerationApiClient apiClient = CreateApiClient(httpClient);
+        ImageGenerationRequestDto request = CreateRequest(attachedImageContent: CreateEncodedImage(128, 64)) with
+        {
+            ModelId = "gpt-image-2-6-flare",
+            EditLayer = new GenerationEditLayerDto(kind, CreateEncodedImage(128, 64))
+        };
+
+        Func<Task> act = () => apiClient.CreateGenerationAsync(
+            request, LogicalGenerationId, 1, TestGenerationCredentials.ProviderCredential, CancellationToken.None);
+
+        await act.Should().ThrowAsync<GenerationAttemptException>();
+        handler.RequestBody.Should().Contain($"\"editLayer\":{(int)kind}");
+        handler.RequestBody.Should().Contain("attachment-1").And.NotContain("attachment-2");
+        request.AttachedImages.Should().ContainSingle();
+    }
+
     [Fact]
     public async Task CreateGenerationAsync_WithValidAttachment_SendsPixelDimensionsInMetadata()
     {
@@ -401,7 +429,9 @@ public sealed class ImageGenerationApiClientTests
 
     private static HttpResponseMessage CreateSuccessfulStreamingResponse(
         string providerResponseJson,
-        string imageContentType = GenerationImageContentTypes.Png)
+        string imageContentType = GenerationImageContentTypes.Png,
+        string provider = GenerationProviderIds.OpenRouter,
+        int resultCount = 1)
     {
         MultipartContent content = new("mixed", "test-generation-response");
         StringContent providerContent = new(providerResponseJson, Encoding.UTF8, "application/json");
@@ -409,19 +439,19 @@ public sealed class ImageGenerationApiClientTests
         {
             Name = GenerationApiRoutes.ProviderResponsePartName
         };
-        providerContent.Headers.Add("X-AtomicArt-Provider-Id", GenerationProviderIds.OpenRouter);
+        providerContent.Headers.Add("X-AtomicArt-Provider-Id", provider);
         content.Add(providerContent);
         GenerationAttemptMetadataDto metadata = new(
             LogicalGenerationId,
             1,
-            GenerationProviderIds.OpenRouter,
+            provider,
             Guid.Parse("22222222-2222-2222-2222-222222222222"),
             Guid.Parse("33333333-3333-3333-3333-333333333333"),
             "Test image model",
             GenerationItemStatus.Generated,
             "completed",
-            1,
-            new string[] { imageContentType },
+            resultCount,
+            Enumerable.Repeat(imageContentType, resultCount).ToArray(),
             null,
             null,
             new DateTime(2026, 10, 1, 6, 53, 0, DateTimeKind.Utc),

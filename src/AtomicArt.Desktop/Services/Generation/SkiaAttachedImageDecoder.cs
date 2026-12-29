@@ -27,12 +27,7 @@ internal static class SkiaAttachedImageDecoder
                 return null;
             }
 
-            SKImageInfo info = codec.Info;
-
-            return new AttachedImageCodecInfo(
-                info.Width,
-                info.Height,
-                info.AlphaType);
+            return AttachedImageCodecInfo.FromCodec(codec);
         }
         catch (ArgumentNullException ex) when (SkiaImageDecodeFailure.IsInvalidImage(ex))
         {

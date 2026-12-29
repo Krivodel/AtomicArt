@@ -451,8 +451,6 @@ public sealed class LocalizationServiceTests : IDisposable
             LocalizationServiceTests.CollectDeclaredLocalizationKeys(keyOwner, keys);
         }
 
-        keys.UnionWith(LocalCodexTestFactory.CreateSkillCatalog().Skills.Select(skill => skill.LocalizationKey));
-
         foreach (GenerationModelMetadataDto model in ApiModelMetadataTestCatalog.LoadCatalog().Models)
         {
             foreach (GenerationModelParameterMetadataDto parameter in model.Parameters ?? Array.Empty<GenerationModelParameterMetadataDto>())

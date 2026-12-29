@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
+using AtomicArt.Desktop.Services.Generation.LocalCodex;
 using AtomicArt.Desktop.Services.State;
 
 namespace AtomicArt.Desktop.Services.Generation.State;
@@ -146,6 +147,8 @@ public sealed class GenerationPanelStateService : IGenerationPanelStateService
         ImageModelOption selectedModel = panelModels.FirstOrDefault(model =>
                 string.Equals(model.Id, state.SelectedModelId, StringComparison.Ordinal))
             ?? GenerationPanelOptionDefaults.GetDefaultModel(panelModels);
+        ImageModelOption imageModel = LocalCodexImageModel.ResolveApiModel(
+            selectedModel, state.CodexImageModelId, panelModels) ?? selectedModel;
 
         return new GenerationPanelState
         {
@@ -153,13 +156,13 @@ public sealed class GenerationPanelStateService : IGenerationPanelStateService
             SelectedModelId = selectedModel.Id,
             AspectRatio = GenerationPanelOptionCompatibility.ResolveString(
                 state.AspectRatio,
-                selectedModel.AspectRatios,
-                GenerationPanelOptionDefaults.GetDefaultAspectRatio(selectedModel))
+                imageModel.AspectRatios,
+                GenerationPanelOptionDefaults.GetDefaultAspectRatio(imageModel))
                 .Value,
             Resolution = GenerationPanelOptionCompatibility.ResolveString(
                 state.Resolution,
-                selectedModel.Resolutions,
-                GenerationPanelOptionDefaults.GetDefaultResolution(selectedModel))
+                imageModel.Resolutions,
+                GenerationPanelOptionDefaults.GetDefaultResolution(imageModel))
                 .Value,
             Temperature = GenerationPanelOptionCompatibility.ResolveTemperature(
                 state.Temperature,
@@ -170,7 +173,7 @@ public sealed class GenerationPanelStateService : IGenerationPanelStateService
             AdditionalParameters = state.AdditionalParameters,
             CodexTextModelId = state.CodexTextModelId,
             CodexReasoningEffort = state.CodexReasoningEffort,
-            CodexSkillId = state.CodexSkillId,
+            CodexImageModelId = state.CodexImageModelId,
             ThinkingLevel = GenerationPanelOptionCompatibility.ResolveRememberedThinkingLevel(
                 state.ThinkingLevel,
                 selectedModel,

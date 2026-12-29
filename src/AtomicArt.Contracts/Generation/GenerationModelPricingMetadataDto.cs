@@ -8,4 +8,5 @@ public sealed record GenerationModelPricingMetadataDto(
     decimal ImageOutputTokenUsdPerMillion,
     decimal EstimatedCharactersPerTextToken,
     int InputImageTokens,
-    IReadOnlyDictionary<string, int> OutputImageTokensByResolution);
+    IReadOnlyDictionary<string, int> OutputImageTokensByResolution,
+    decimal? ImageInputTokenUsdPerMillion = null);

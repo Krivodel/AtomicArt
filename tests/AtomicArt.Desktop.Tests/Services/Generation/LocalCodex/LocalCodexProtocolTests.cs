@@ -30,6 +30,37 @@ public sealed class LocalCodexProtocolTests
 
         """;
 
+    [Fact]
+    public async Task GenerateAsync_InApiMode_OnlyAcceptsOnePromptForTheCurrentTurnAndKeepsSettingsWithAtomic()
+    {
+        ImageModelOption model = LocalCodexTestFactory.CreateCatalog().GetModels().Single(option => option.Id == "gpt-image-2-6-flare");
+        LocalCodexTurnOptions options = new("sol", "Sol", "high", model);
+        using StringReader reader = new(TurnStart + """
+            {"id":"wrong","method":"item/tool/call","params":{"threadId":"thread-1","turnId":"another","tool":"atomic_prepare_image","arguments":{"prompt":"ignored","previous_images":[]}}}
+            {"id":"override","method":"item/tool/call","params":{"threadId":"thread-1","turnId":"turn-1","tool":"atomic_prepare_image","arguments":{"prompt":"ignored","previous_images":[],"n":10}}}
+            {"id":"first","method":"item/tool/call","params":{"threadId":"thread-1","turnId":"turn-1","tool":"atomic_prepare_image","arguments":{"prompt":"Warm lake light","previous_images":[2,1]}}}
+            {"id":"duplicate","method":"item/tool/call","params":{"threadId":"thread-1","turnId":"turn-1","tool":"atomic_prepare_image","arguments":{"prompt":"ignored","previous_images":[]}}}
+            {"method":"turn/completed","params":{"threadId":"thread-1","turn":{"id":"turn-1","status":"completed"}}}
+            """);
+        using StringWriter writer = new();
+        LocalCodexProtocol protocol = LocalCodexTestFactory.CreateProtocol(reader, writer);
+
+        LocalCodexTurnResult result = await protocol.GenerateAsync(Path.GetTempPath(), [], options, CancellationToken.None);
+
+        result.ImagePrompt?.Prompt.Should().Be("Warm lake light");
+        result.ImagePrompt?.PreviousImages.Should().Equal(2, 1);
+        result.Images.Should().BeEmpty();
+        JsonElement[] sent = writer.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries)
+            .Select(line => JsonSerializer.Deserialize<JsonElement>(line)).ToArray();
+        JsonElement start = sent[0].GetProperty("params");
+        start.GetProperty("config").GetProperty("features").GetProperty("image_generation").GetBoolean().Should().BeFalse();
+        start.GetProperty("dynamicTools").EnumerateArray().Select(tool => tool.GetProperty("name").GetString())
+            .Should().Equal(LocalCodexImagePromptTool.Name, LocalCodexImageOutput.ToolName);
+        sent[2].GetProperty("error").GetProperty("code").GetInt32().Should().Be(-32601);
+        sent.Skip(3).Select(reply => reply.GetProperty("result").GetProperty("success").GetBoolean()).Should().Equal(false, true, false);
+        writer.ToString().Should().NotContain("skills/list");
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -205,7 +236,7 @@ public sealed class LocalCodexProtocolTests
         LocalCodexProtocol protocol = LocalCodexTestFactory.CreateProtocol(reader, writer);
 
         LocalCodexTurnResult result = await protocol.GenerateAsync(directory.DirectoryPath, Array.Empty<object>(),
-            new LocalCodexTurnOptions("sol", "Sol", "high", ImageGenCodexSkillDefinition.SkillId), CancellationToken.None);
+            new LocalCodexTurnOptions("sol", "Sol", "high"), CancellationToken.None);
 
         JsonElement[] sent = writer.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries)
             .Select(line => JsonSerializer.Deserialize<JsonElement>(line)).ToArray();
@@ -229,7 +260,7 @@ public sealed class LocalCodexProtocolTests
         GenerationChatToolEvent last = restored.Messages.Single().ToolEvents?.Last()
             ?? throw new InvalidOperationException("The reference tool output must be preserved.");
         last.Parameters.GetProperty("item").GetProperty("contentItems")[0].GetProperty("text").GetString().Should().Be(DocumentText);
-        restored.Messages.Single().Skill.Should().Be(new GenerationChatSkill(ImageGenCodexSkillDefinition.SkillId, SkillContent));
+        restored.Messages.Single().Skill.Should().Be(new GenerationChatSkill(LocalCodexTurnOptions.ImageGenSkill, SkillContent));
     }
 
     [Fact]
@@ -256,7 +287,7 @@ public sealed class LocalCodexProtocolTests
     }
 
     [Theory]
-    [MemberData(nameof(LocalCodexTestFactory.RegisteredSkillIds), MemberType = typeof(LocalCodexTestFactory))]
+    [InlineData(LocalCodexTurnOptions.ImageGenSkill)]
     public async Task GenerateAsync_WithSelectedSkill_UsesEnabledCatalogPathAndPreservesInputs(string skillId)
     {
         using TemporaryDirectory directory = new(typeof(LocalCodexProtocolTests), nameof(GenerateAsync_WithSelectedSkill_UsesEnabledCatalogPathAndPreservesInputs));
@@ -294,7 +325,7 @@ public sealed class LocalCodexProtocolTests
         using StringWriter writer = new();
         LocalCodexProtocol protocol = LocalCodexTestFactory.CreateProtocol(reader, writer);
         object[] inputs = [new { type = "text", text = "A boat" }, new { type = "localImage", path = "boat.png" }];
-        LocalCodexTurnOptions options = new(null, null, "xhigh", skillId);
+        LocalCodexTurnOptions options = new(null, null, "xhigh");
 
         LocalCodexTurnResult result = await protocol.GenerateAsync(workspace, inputs, options, CancellationToken.None);
 
@@ -325,7 +356,7 @@ public sealed class LocalCodexProtocolTests
     public async Task GenerateAsync_WithRestoredSkill_DoesNotLoadOrAttachItAgain(bool skillEnabled)
     {
         string workspace = Path.GetTempPath();
-        GenerationChatSkill skill = new(ImageGenCodexSkillDefinition.SkillId, SkillContent);
+        GenerationChatSkill skill = new(LocalCodexTurnOptions.ImageGenSkill, SkillContent);
         GenerationChatHistory history = new(new GenerationChatMessage[]
         {
             new GenerationChatMessage(true, "Previous reply", new DateTime(2026, 12, 10, 0, 0, 0, DateTimeKind.Utc),
@@ -354,7 +385,7 @@ public sealed class LocalCodexProtocolTests
         using StringWriter writer = new();
         LocalCodexProtocol protocol = LocalCodexTestFactory.CreateProtocol(reader, writer);
         object[] inputs = [new { type = "text", text = "Continue" }];
-        LocalCodexTurnOptions options = new("sol", "Sol", "xhigh", skillEnabled ? skill.Id : null);
+        LocalCodexTurnOptions? options = skillEnabled ? new("sol", "Sol", "xhigh") : null;
 
         LocalCodexTurnResult result = await protocol.GenerateAsync(workspace, inputs, options, CancellationToken.None, restored);
 
@@ -383,20 +414,20 @@ public sealed class LocalCodexProtocolTests
             {
                 data = new[]
                 {
-                    new { cwd = directory.DirectoryPath, skills = new[] { new { name = ImageGenCodexSkillDefinition.SkillId, enabled = true, path } } }
+                    new { cwd = directory.DirectoryPath, skills = new[] { new { name = LocalCodexTurnOptions.ImageGenSkill, enabled = true, path } } }
                 }
             }
         });
         using StringReader reader = new("{\"id\":1,\"result\":{\"thread\":{\"id\":\"thread-1\"}}}\n" + catalog + "\n");
         using StringWriter writer = new();
         LocalCodexProtocol protocol = LocalCodexTestFactory.CreateProtocol(reader, writer);
-        LocalCodexTurnOptions options = new("sol", "Sol", "xhigh", ImageGenCodexSkillDefinition.SkillId);
+        LocalCodexTurnOptions options = new("sol", "Sol", "xhigh");
 
         Func<Task> generate = () => protocol.GenerateAsync(directory.DirectoryPath, Array.Empty<object>(), options, CancellationToken.None);
 
         GenerationAttemptException failure = (await generate.Should().ThrowAsync<GenerationAttemptException>()).Which;
         failure.SafeErrorCode.Should().Be(GenerationClientFailureCodes.CodexUnavailable);
-        (failure.ChatResult?.Skill).Should().Be(new GenerationChatSkill(ImageGenCodexSkillDefinition.SkillId, SkillContent));
+        (failure.ChatResult?.Skill).Should().Be(new GenerationChatSkill(LocalCodexTurnOptions.ImageGenSkill, SkillContent));
         (failure.ChatResult?.ToolEvents).Should().BeNull();
     }
 
@@ -429,7 +460,7 @@ public sealed class LocalCodexProtocolTests
             """ + catalog + "\n");
         using StringWriter writer = new();
         LocalCodexProtocol protocol = LocalCodexTestFactory.CreateProtocol(reader, writer);
-        LocalCodexTurnOptions options = new("sol", "Sol", "xhigh", ImageGenCodexSkillDefinition.SkillId);
+        LocalCodexTurnOptions options = new("sol", "Sol", "xhigh");
 
         Func<Task> generate = () => protocol.GenerateAsync(workspace, Array.Empty<object>(), options, CancellationToken.None);
 
@@ -551,7 +582,16 @@ public sealed class LocalCodexProtocolTests
     [Fact]
     public async Task GenerateAsync_WithReferenceAndMatchingImageEvent_ReturnsGeneratedImage()
     {
-        using StringReader reader = new(TurnStart + """
+        using TemporaryDirectory directory = new(typeof(LocalCodexProtocolTests), nameof(GenerateAsync_WithReferenceAndMatchingImageEvent_ReturnsGeneratedImage));
+        string workspace = directory.DirectoryPath;
+        string path = Path.Combine(workspace, "SKILL.md");
+        await File.WriteAllTextAsync(path, SkillContent);
+        string start = JsonSerializer.Serialize(new
+        {
+            id = 2,
+            result = new { data = new[] { new { cwd = workspace, skills = new[] { new { name = LocalCodexTurnOptions.ImageGenSkill, enabled = true, path } } } } }
+        });
+        using StringReader reader = new(TurnStart.Replace("{\"id\":2", start + "\n{\"id\":3", StringComparison.Ordinal) + """
             {"method":"item/completed","params":{"threadId":"thread-1","turnId":"other","item":{"type":"imageGeneration","status":"completed","result":"other"}}}
             {"method":"item/completed","params":{"threadId":"thread-1","turnId":"other","item":{"type":"agentMessage","text":"Different turn"}}}
             {"method":"item/completed","params":{"threadId":"thread-1","turnId":"turn-1","item":{"type":"imageGeneration","status":"completed","result":"actual","revisedPrompt":"Warm lake light at dusk.\nKeep the boat.","transparentBackground":false,"generationId":"g1"}}}
@@ -564,7 +604,7 @@ public sealed class LocalCodexProtocolTests
         LocalCodexTurnOptions options = new("gpt-6.2-astra", "GPT-6.2 Astra", "high");
 
         LocalCodexTurnResult reply = await protocol.GenerateAsync(
-            Path.GetTempPath(), new object[] { new { type = "localImage", path = ReferencePath } }, options, CancellationToken.None);
+            workspace, new object[] { new { type = "localImage", path = ReferencePath } }, options, CancellationToken.None);
 
         reply.ThreadId.Should().Be("thread-1");
         reply.ModelId.Should().Be(options.ModelId);
@@ -575,13 +615,13 @@ public sealed class LocalCodexProtocolTests
         string[] requests = writer.ToString().Split(Environment.NewLine);
         using JsonDocument startRequest = JsonDocument.Parse(requests[0]);
         startRequest.RootElement.GetProperty("params").GetProperty("model").GetString().Should().Be(options.ModelId);
-        using JsonDocument request = JsonDocument.Parse(requests[1]);
+        using JsonDocument request = JsonDocument.Parse(requests[2]);
         request.RootElement.GetProperty("params").GetProperty("effort").GetString().Should().Be(options.ReasoningEffort);
-        JsonElement attachment = request.RootElement.GetProperty("params").GetProperty("input")[0];
+        JsonElement attachment = request.RootElement.GetProperty("params").GetProperty("input")[2];
         attachment.GetProperty("type").GetString().Should().Be("localImage");
         attachment.GetProperty("path").GetString().Should().Be(ReferencePath);
-        requests.Where(line => !string.IsNullOrEmpty(line)).Should().HaveCount(2);
-        request.RootElement.GetProperty("params").GetProperty("input").GetArrayLength().Should().Be(1);
+        requests.Where(line => !string.IsNullOrEmpty(line)).Should().HaveCount(3);
+        request.RootElement.GetProperty("params").GetProperty("input").GetArrayLength().Should().Be(3);
     }
 
     [Fact]

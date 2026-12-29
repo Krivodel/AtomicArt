@@ -77,13 +77,7 @@ public sealed class LocalCodexSkillReferenceTool
     internal async Task<JsonElement?> TryHandleAsync(
         JsonElement request, string skillPath, string threadId, string? turnId, CancellationToken ct)
     {
-        if (LocalCodexProtocol.GetOptionalString(request, "method") != "item/tool/call"
-            || !request.TryGetProperty("params", out JsonElement parameters) || parameters.ValueKind != JsonValueKind.Object
-            || LocalCodexProtocol.GetOptionalString(parameters, "tool") != Name
-            || LocalCodexProtocol.GetOptionalString(parameters, "namespace") is not null
-            || LocalCodexProtocol.GetOptionalString(parameters, "threadId") != threadId
-            || LocalCodexProtocol.GetOptionalString(parameters, "turnId") is not { } requestedTurnId
-            || (turnId is not null && requestedTurnId != turnId))
+        if (!LocalCodexToolResult.TryReadCall(request, Name, threadId, turnId, out JsonElement parameters))
         {
             return null;
         }

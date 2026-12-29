@@ -26,6 +26,15 @@ internal static class TestApiConfiguration
     public const int ThumbnailShortSidePixels =
         GalleryThumbnailSpecification.ThumbnailShortSidePixels;
 
+    public static ProviderCredentialResolver CreateCredentialResolver(ISecretStore secrets)
+    {
+        SettingsDefinitionCatalog settings = new(
+            [new GoogleApiKeySettingDefinition(), new OpenRouterApiKeySettingDefinition(), new OpenAIApiKeySettingDefinition()],
+            []);
+
+        return new ProviderCredentialResolver(secrets, settings);
+    }
+
     public static IConfiguration Create(string baseAddress = BaseAddress)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(baseAddress);

@@ -188,7 +188,8 @@ public sealed class GenerationRunDispatcher : IGenerationRunDispatcher, IGenerat
                 LocalCodexGenerationClient client = _localCodex ?? throw new GenerationAttemptException(
                     "Local Codex is unavailable.", GenerationClientFailureCodes.CodexUnavailable, false);
                 (batch, chatResult) = await client.CreateGenerationAsync(
-                    request, correlationId, runRequest.CodexTurnOptions, runRequest.StartSnapshot.ChatHistory, ct)
+                    request, correlationId, runRequest.CodexTurnOptions, runRequest.StartSnapshot.ChatHistory,
+                    (imageRequest, token) => _apiClient.CreateGenerationAsync(imageRequest, correlationId, 1, providerCredential, token), ct)
                     .ConfigureAwait(false);
             }
             else

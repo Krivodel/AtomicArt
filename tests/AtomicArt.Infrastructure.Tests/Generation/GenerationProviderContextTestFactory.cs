@@ -5,9 +5,9 @@ using AtomicArt.Application.Features.Generation.Models;
 using AtomicArt.Contracts.Generation;
 using AtomicArt.Tests.Common.Generation;
 
-namespace AtomicArt.Infrastructure.Tests.Generation.OpenRouter;
+namespace AtomicArt.Infrastructure.Tests.Generation;
 
-internal static class OpenRouterGenerationContextTestFactory
+internal static class GenerationProviderContextTestFactory
 {
     public static StreamingGenerationProviderContext Create(
         string modelId,

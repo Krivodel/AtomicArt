@@ -24,10 +24,14 @@ public sealed class LocalCodexGenerationClient(
 
     public async Task<(GenerationBatchDto Batch, GenerationChatResult ChatResult)> CreateGenerationAsync(
         ImageGenerationRequestDto request, Guid generationId, LocalCodexTurnOptions? turnOptions,
-        GenerationChatHistory? history, CancellationToken ct)
+        GenerationChatHistory? history,
+        Func<ImageGenerationRequestDto, CancellationToken, Task<GenerationBatchDto>> generateImages,
+        CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
-        ValidateRequest(request);
+        ArgumentNullException.ThrowIfNull(generateImages);
+        turnOptions ??= new LocalCodexTurnOptions(null, null, null);
+        ValidateRequest(request, turnOptions.ApiImageModel);
 
         LocalCodexOptions configuration = settings.Current;
 
@@ -47,7 +51,7 @@ public sealed class LocalCodexGenerationClient(
         try
         {
             using LocalCodexInputPreparation input = new(_referenceStore, formatRegistry, textProvider);
-            await input.PrepareAsync(request, history, timeout.Token).ConfigureAwait(false);
+            await input.PrepareAsync(request, history, timeout.Token, turnOptions.ApiImageModel).ConfigureAwait(false);
             (LocalCodexTurnResult turn, IReadOnlyList<EncodedGenerationImage> imageResults, string resultHome) = await appServer.RunAsync(
                 configuration,
                 workspace.FullName,
@@ -57,61 +61,70 @@ public sealed class LocalCodexGenerationClient(
                         workspace.FullName, input.Inputs, turnOptions, timeout.Token, history)
                         .ConfigureAwait(false);
                     recordedReply = new GenerationChatResult(reply.Text, null) { ToolEvents = reply.ToolEvents, Skill = reply.Skill };
-                    IReadOnlyList<EncodedGenerationImage> imageBytes = await _imageReader.ReadResultAsync(home, reply, formatRegistry, timeout.Token).ConfigureAwait(false);
+                    IReadOnlyList<EncodedGenerationImage> imageBytes = await _imageReader
+                        .ReadResultAsync(home, reply, formatRegistry, timeout.Token).ConfigureAwait(false);
 
                     return (reply, imageBytes, home);
                 },
                 timeout.Token).ConfigureAwait(false);
-            input.Dispose();
+            GenerationBatchDto? apiBatch = null;
+            if (turn.ImagePrompt is { } imagePrompt && turnOptions.ApiImageModel is { } imageModel)
+            {
+                ImageGenerationRequestDto apiRequest = await input.CreateImageRequestAsync(
+                    request, imageModel, imagePrompt, timeout.Token).ConfigureAwait(false);
+                timeout.Token.ThrowIfCancellationRequested();
+                apiBatch = await generateImages(apiRequest, timeout.Token).ConfigureAwait(false);
+            }
 
-            List<GenerationItemDto> items = [];
-            GenerationChatResult result;
             DateTime completedAtUtc = DateTime.UtcNow;
-            string displayName = LocalCodexImageModel.FormatDisplayName(turnOptions?.ModelId == turn.ModelId
-                ? turnOptions?.ModelDisplayName : turn.ModelId);
+            string displayName = LocalCodexImageModel.FormatDisplayName(turnOptions.ModelId == turn.ModelId
+                ? turnOptions.ModelDisplayName : turn.ModelId);
             GenerationItemDto template = new(generationId, request.ModelId, displayName, request.Prompt,
                 request.AspectRatio, request.Resolution, startedAtUtc, GenerationItemStatus.Generated, null,
                 CompletedAtUtc: completedAtUtc, GenerationDuration: stopwatch.Elapsed);
 
-            if (imageResults.Count > 0)
+            List<GenerationItemDto> items = [];
+            if (apiBatch is not null)
             {
-                List<Stream> sources = imageResults.Select(image => (Stream)new MemoryStream(image.Content, writable: false)).ToList();
-                IReadOnlyList<StoredGenerationImage> saved;
-
-                try
+                if (apiBatch.Items.Count == 0 || apiBatch.Items.Any(item => item.Status != GenerationItemStatus.Generated))
                 {
-                    saved = await GenerationImageResultWriter.SaveAsync(resultStore, sources,
-                        generationId, generationId, timeout.Token).ConfigureAwait(false);
-                }
-                finally
-                {
-                    foreach (Stream source in sources)
-                    {
-                        await source.DisposeAsync().ConfigureAwait(false);
-                    }
+                    throw LocalCodexImageReader.CreateInvalidImageException();
                 }
 
-                result = await StoreImagesAsync(saved, turn, timeout.Token).ConfigureAwait(false);
-
-                foreach (StoredGenerationImage image in saved)
+                items.AddRange(apiBatch.Items.Select(image => template with
                 {
-                    items.Add(template with
-                    {
-                        Id = image.Id,
-                        ImagePath = image.Path,
-                        Resolution = FormattableString.Invariant($"{image.Width}x{image.Height}")
-                    });
-                }
+                    Id = image.Id,
+                    ImagePath = image.ImagePath,
+                    Price = image.Price,
+                    Usage = image.Usage
+                }));
+            }
+            else if (imageResults.Count > 0)
+            {
+                IReadOnlyList<StoredGenerationImage> saved = await SaveNativeImagesAsync(
+                    generationId, imageResults, timeout.Token).ConfigureAwait(false);
+                items.AddRange(saved.Select(image => template with
+                {
+                    Id = image.Id,
+                    ImagePath = image.Path,
+                    Resolution = FormattableString.Invariant($"{image.Width}x{image.Height}")
+                }));
+            }
+
+            GenerationChatResult result;
+            if (items.Count == 0)
+            {
+                result = new GenerationChatResult(turn.Text, null) { IsTextReply = true };
+                items.Add(template);
+            }
+            else
+            {
+                result = await StoreImagesAsync(items, turn, timeout.Token).ConfigureAwait(false);
 
                 foreach (JsonElement image in turn.Images)
                 {
                     appServer.DeleteGeneratedImage(resultHome, turn.ThreadId, image);
                 }
-            }
-            else
-            {
-                result = new GenerationChatResult(turn.Text, null) { IsTextReply = true };
-                items.Add(template);
             }
 
             result = result with { ToolEvents = turn.ToolEvents, Skill = turn.Skill };
@@ -156,13 +169,13 @@ public sealed class LocalCodexGenerationClient(
         return $"{request.Prompt}\n\n{aspectRatioLabel}: {request.AspectRatio}";
     }
 
-    private static void ValidateRequest(ImageGenerationRequestDto request)
+    private static void ValidateRequest(ImageGenerationRequestDto request, ImageModelOption? apiImageModel)
     {
         ImageModelOption model = LocalCodexImageModel.Option;
 
         if (!LocalCodexImageModel.Matches(request.ModelId)
             || string.IsNullOrWhiteSpace(request.Prompt)
-            || !model.AspectRatios.Contains(request.AspectRatio, StringComparer.Ordinal)
+            || !(apiImageModel ?? model).AspectRatios.Contains(request.AspectRatio, StringComparer.Ordinal)
             || request.GenerationCount != 1
             || request.AttachedImages.Count > model.MaxAttachedImages
             || request.AttachedImages.Any(image => image.Content.Length > model.MaxAttachedImageBytes
@@ -174,17 +187,39 @@ public sealed class LocalCodexGenerationClient(
         }
     }
 
+    private async Task<IReadOnlyList<StoredGenerationImage>> SaveNativeImagesAsync(
+        Guid generationId, IReadOnlyList<EncodedGenerationImage> images, CancellationToken ct)
+    {
+        List<Stream> sources = images.Select(image => (Stream)new MemoryStream(image.Content, writable: false)).ToList();
+
+        try
+        {
+            return await GenerationImageResultWriter.SaveAsync(
+                resultStore, sources, generationId, generationId, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            foreach (Stream source in sources)
+            {
+                await source.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+    }
+
     private async Task<GenerationChatResult> StoreImagesAsync(
-        IReadOnlyList<StoredGenerationImage> images, LocalCodexTurnResult turn, CancellationToken ct)
+        IReadOnlyList<GenerationItemDto> items, LocalCodexTurnResult turn, CancellationToken ct)
     {
         Guid storageLeaseId = Guid.NewGuid();
+        IEnumerable<string> paths = items.Select(item => string.IsNullOrEmpty(item.ImagePath)
+            ? throw LocalCodexImageReader.CreateInvalidImageException()
+            : item.ImagePath);
 
         try
         {
             IReadOnlyList<GenerationReference> references = await GenerationImageReferenceWriter
-                .SaveAsync(_referenceStore, storageLeaseId, images, ct).ConfigureAwait(false);
+                .SaveAsync(_referenceStore, storageLeaseId, paths, ct).ConfigureAwait(false);
 
-            GenerationReference first = references[0];
+            GenerationReference first = references.FirstOrDefault() ?? throw LocalCodexImageReader.CreateInvalidImageException();
 
             return new GenerationChatResult(turn.Text, first, storageLeaseId)
             {

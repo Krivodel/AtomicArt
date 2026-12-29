@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Text.Json;
 
 using AtomicArt.Application.Common.Models;
@@ -60,6 +61,7 @@ public sealed class StreamingGenerationRequestValidator
 
         Result<IReadOnlyList<GenerationAttachedImage>> attachmentMetadataResult =
             await ValidateAttachmentsAsync(
+                    modelDefinition.Metadata.Provider,
                     metadata.Attachments,
                     attachments,
                     ct)
@@ -135,7 +137,8 @@ public sealed class StreamingGenerationRequestValidator
             temperature,
             thinkingLevel,
             parameters,
-            attachments);
+            attachments.Count == attachmentMetadata.Count ? attachments : attachments.Take(attachmentMetadata.Count).ToArray(),
+            attachments.Count == attachmentMetadata.Count ? null : attachments[^1]);
 
         return Result<StreamingImageGenerationRequest>.Success(request);
     }
@@ -217,6 +220,7 @@ public sealed class StreamingGenerationRequestValidator
     }
 
     private async Task<Result<IReadOnlyList<GenerationAttachedImage>>> ValidateAttachmentsAsync(
+        string provider,
         IReadOnlyList<GenerationAttachmentMetadataDto>? metadata,
         IReadOnlyList<IGenerationAttachmentSource> attachments,
         CancellationToken ct)
@@ -261,6 +265,19 @@ public sealed class StreamingGenerationRequestValidator
                     "The attachment signature does not match its content type.");
             }
 
+            if (descriptor.EditLayer.HasValue)
+            {
+                if (provider != GenerationProviderIds.OpenAI
+                    || index == 0
+                    || index != attachments.Count - 1
+                    || !IsValidEditLayer(metadata[0], descriptor, signatureProbe.AsSpan(0, bytesRead)))
+                {
+                    return CreateAttachmentFailure("Invalid edit layer for the first image.");
+                }
+
+                continue;
+            }
+
             validatedAttachments.Add(new GenerationAttachedImage(
                 format.ContentType,
                 descriptor.ByteLength));
@@ -268,6 +285,35 @@ public sealed class StreamingGenerationRequestValidator
 
         return Result<IReadOnlyList<GenerationAttachedImage>>.Success(
             validatedAttachments);
+    }
+
+    private static bool IsValidEditLayer(
+        GenerationAttachmentMetadataDto source,
+        GenerationAttachmentMetadataDto layer,
+        ReadOnlySpan<byte> header)
+    {
+        const int pngWidthOffset = 16;
+        const int pngHeightOffset = 20;
+        const int pngColorTypeOffset = 25;
+
+        if (layer.ContentType != GenerationImageContentTypes.Png
+            || source.PixelWidth <= 0 || source.PixelHeight <= 0
+            || source.PixelWidth != layer.PixelWidth || source.PixelHeight != layer.PixelHeight
+            || header.Length <= pngColorTypeOffset
+            || BinaryPrimitives.ReadInt32BigEndian(header[pngWidthOffset..]) != source.PixelWidth
+            || BinaryPrimitives.ReadInt32BigEndian(header[pngHeightOffset..]) != source.PixelHeight
+            || header[pngColorTypeOffset] is not (4 or 6))
+        {
+            return false;
+        }
+
+        return layer.EditLayer switch
+        {
+            GenerationEditLayerKind.Mask => layer.ByteLength < GptImageLimits.MaximumMaskBytes,
+            GenerationEditLayerKind.Markup => layer.ByteLength < GptImageLimits.MaximumMarkupBytes
+                && (long)source.PixelWidth * source.PixelHeight <= GptImageLimits.MaximumMarkupPixels,
+            _ => false
+        };
     }
 
     private static bool IsValidParameterValue(

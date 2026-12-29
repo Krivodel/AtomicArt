@@ -247,6 +247,10 @@
                                                            CloseCommand="{Binding Gallery.CloseOverlayCommand}"
                                                            IsOpen="{Binding Gallery.IsMetadataOpen}"
                                                            NavigateCommand="{Binding Gallery.NavigateMetadataCommand}" />
+                    <overlays:ModalOverlayPresenterControl Order="{StaticResource ReferenceEditorModalOverlayOrder}"
+                                                           Body="{Binding ReferenceEditor}"
+                                                           CloseCommand="{Binding ReferenceEditor.CloseCommand}"
+                                                           IsOpen="{Binding ReferenceEditor.IsOpen, FallbackValue=False}" />
                     <overlays:ModalOverlayPresenterControl Order="{StaticResource ErrorDialogModalOverlayOrder}"
                                                            Body="{Binding ErrorDialog}"
                                                            CloseCommand="{Binding ErrorDialog.CloseCommand}"

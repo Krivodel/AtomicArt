@@ -342,6 +342,7 @@ public sealed class DependencyInjectionTests
                 typeof(Dlss5SessionViewModel),
                 typeof(IModelPanelViewModel),
                 typeof(SettingsViewModel),
+                typeof(ReferenceEditorViewModel),
                 typeof(ErrorDialogViewModel),
                 typeof(DataRootSettingViewModel),
                 typeof(ApiBaseAddressSettingViewModel),

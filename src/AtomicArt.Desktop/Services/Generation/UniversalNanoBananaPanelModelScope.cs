@@ -46,6 +46,7 @@ public sealed class UniversalNanoBananaPanelModelScope : IGenerationModelService
     {
         return LocalCodexImageModel.Matches(provider)
             || string.Equals(provider, GenerationProviderIds.Google, StringComparison.Ordinal)
+            || string.Equals(provider, GenerationProviderIds.OpenAI, StringComparison.Ordinal)
             || string.Equals(provider, GenerationProviderIds.OpenRouter, StringComparison.Ordinal)
             || string.Equals(provider, GenerationProviderIds.Test, StringComparison.Ordinal);
     }

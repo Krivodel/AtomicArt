@@ -157,7 +157,7 @@ public sealed class GalleryTiffMigrationService : IDisposable
                 .ConfigureAwait(false);
             IReadOnlyList<GenerationReference> references = item.ChatResult is not null || item.ChatId is not null
                 || item.ChatHistory is not null
-                ? await GenerationImageReferenceWriter.SaveAsync(_references, leaseId, saved, ct).ConfigureAwait(false)
+                ? await GenerationImageReferenceWriter.SaveAsync(_references, leaseId, saved.Select(image => image.Path), ct).ConfigureAwait(false)
                 : Array.Empty<GenerationReference>();
             GenerationChatHistory? history = item.ChatHistory;
 

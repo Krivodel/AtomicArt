@@ -1500,7 +1500,7 @@ public sealed class NanoBanana2PanelViewTests : AnimatedGalleryControlTestBase
             Border panel = GetTemperaturePopupContent(popup);
             Button[] resetButtons = panel.GetLogicalDescendants().OfType<Button>().ToArray();
 
-            resetButtons.Should().HaveCount(6);
+            resetButtons.Length.Should().Be(5);
             resetButtons.Should().AllSatisfy(button =>
             {
                 Grid.GetColumn(button).Should().Be(0);
@@ -1551,7 +1551,7 @@ public sealed class NanoBanana2PanelViewTests : AnimatedGalleryControlTestBase
     [Theory]
     [InlineData(false, "Auto")]
     [InlineData(true, "Авто")]
-    public async Task AspectRatioComboBox_WithCodex_ShowsLocalizedRatiosBetweenModelSelectors(
+    public async Task AspectRatioComboBox_WithCodex_ShowsLocalizedRatiosAfterModelSelectors(
         bool useRussian, string expectedAutoLabel)
     {
         await DispatchAsync(() =>
@@ -1572,8 +1572,8 @@ public sealed class NanoBanana2PanelViewTests : AnimatedGalleryControlTestBase
             ComboBox imageModel = dropdowns.Single(dropdown => ReferenceEquals(dropdown.SelectedItem, viewModel.SelectedModel));
             ComboBox textModel = dropdowns.Single(dropdown => ReferenceEquals(dropdown.SelectedItem, model));
             aspectRatio.IsVisible.Should().BeTrue();
-            Grid.GetColumn(aspectRatio).Should().BeGreaterThan(Grid.GetColumn(imageModel))
-                .And.BeLessThan(Grid.GetColumn(textModel));
+            Grid.GetColumn(textModel).Should().BeGreaterThan(Grid.GetColumn(imageModel))
+                .And.BeLessThan(Grid.GetColumn(aspectRatio));
             aspectRatio.Items.Cast<GenerationOptionViewModel>().Select(option => option.Value).Should()
                 .Equal(GenerationAspectRatios.Auto, "1:1", "9:16", "16:9", "21:9");
             aspectRatio.SelectedItem.Should().BeSameAs(viewModel.AspectRatioOptions[0]);
@@ -1600,20 +1600,20 @@ public sealed class NanoBanana2PanelViewTests : AnimatedGalleryControlTestBase
     [Theory]
     [InlineData(640d, false)]
     [InlineData(1600d, true)]
-    public async Task CodexOptions_WhenPanelWidthChanges_CollapseWithoutChangingHeightAndSupportSkillReset(
+    public async Task CodexOptions_WhenPanelWidthChanges_CollapseWithoutChangingHeightAndSupportImageSourceSelection(
         double panelWidth, bool expectedInline)
     {
         await DispatchAsync(() =>
         {
-            ImageModelOptionCatalog catalog = new(new LocalCodexSettings());
+            ImageModelOptionCatalog catalog = LocalCodexTestFactory.CreateCatalog();
             BuiltInLocalizationCatalog languages = BuiltInLocalizationCatalog.FromAssemblies(typeof(NanoBanana2PanelView).Assembly);
             using UniversalNanoBananaPanelViewModel panel = CreateViewModel(
                 imageModelOptionCatalog: catalog, textProvider: new TestLocalizationTextProvider(languages.Russian.Strings));
             LocalCodexTextModel model = new("gpt-6.1-sol", "GPT-6.1-Sol", new[] { "high", "xhigh" }, "xhigh");
-            panel.SelectedCodexSkill?.Value.Should().Be(LocalCodexSkill.None);
-            panel.CodexSkills.First().DisplayName.Should().Be("Нет");
-            panel.CodexSkills.Select(skill => skill.DisplayName).Should().Contain("Image Gen");
-            panel.SelectedCodexSkill = panel.CodexSkills.Single(skill => skill.Value == ImageGenCodexSkillDefinition.SkillId);
+            panel.SelectedModel = panel.AvailableModels.Single(option => option.Id == LocalCodexImageModel.Id);
+            panel.SelectedCodexImageSource?.Value.Should().Be(LocalCodexImageModel.Id);
+            panel.CodexImageSources.First().DisplayName.Should().Be("Codex");
+            panel.CodexImageSources.Select(source => source.DisplayName).Should().Contain("API · Flare");
             TestUiFrameScheduler frameScheduler = new();
             NanoBanana2PanelView view = new(frameScheduler) { DataContext = panel };
             Window window = Show(view, 1600d, ExpandedPanelHeight);
@@ -1639,24 +1639,30 @@ public sealed class NanoBanana2PanelViewTests : AnimatedGalleryControlTestBase
                 view.DesiredSize.Height.Should().Be(minimumHeight);
                 GetInlineOptionsHost(view).IsVisible.Should().Be(expectedInline);
                 GetTemperatureButton(view).IsVisible.Should().Be(!expectedInline);
-                panel.SelectedCodexSkill?.Value.Should().Be(ImageGenCodexSkillDefinition.SkillId);
+                panel.SelectedCodexImageSource?.Value.Should().Be(LocalCodexImageModel.Id);
                 panel.SelectedCodexReasoningEffort?.Value.Should().Be("xhigh");
                 ShowGenerationOptions(view, window);
-                GenerationOptionSelector selector = view.FindControl<GenerationOptionSelector>("CodexSkillSelector")
-                    ?? throw new InvalidOperationException("The Codex skill selector was not found.");
-                Button reset = GetResetButton(selector, panel.ResetCodexSkillCommand);
-                reset.GetVisualDescendants().OfType<PathIcon>().Should().ContainSingle().Which.Data.Should().NotBeNull();
+                ComboBox selector = view.FindControl<ComboBox>("CodexImageSourceSelector")
+                    ?? throw new InvalidOperationException("The Codex image source selector was not found.");
+                selector.SelectedItem.Should().BeSameAs(panel.SelectedCodexImageSource);
                 Control host = expectedInline
                     ? GetInlineOptionsHost(view)
                     : GetTemperaturePopupContent(GetTemperaturePopup(view));
-                AssertContainedByPanel(selector, host);
+                AssertContainedByPanel(selector, expectedInline ? row : host);
                 GenerationOptionSelector reasoning = view.FindControl<GenerationOptionSelector>("CodexReasoningSelector")
                     ?? throw new InvalidOperationException("The Codex reasoning selector was not found.");
                 AssertContainedByPanel(reasoning, host);
 
-                ClickOptionResetButton(reset);
+                selector.SelectedItem = panel.CodexImageSources.Single(source => source.Value == "gpt-image-2-6-flare");
+                RenderOptionsLayout(window, frameScheduler);
+                ShowGenerationOptions(view, window);
+                panel.IsCodexApi.Should().BeTrue();
+                ComboBox complexity = view.FindControl<ComboBox>("ComplexityComboBox") ?? throw new InvalidOperationException();
+                GetOptionSelector(complexity).ResetIcon.Should().NotBeNull().And.NotBeSameAs(reasoning.ResetIcon);
+                ToolTip.GetTip(selector).Should().BeOfType<string>().Which.Should().Contain("Flare");
+                selector.SelectedItem = panel.CodexImageSources.Single(source => source.Value == LocalCodexImageModel.Id);
 
-                panel.SelectedCodexSkill?.Value.Should().Be(LocalCodexSkill.None);
+                panel.SelectedCodexImageSource?.Value.Should().Be(LocalCodexImageModel.Id);
                 panel.SelectedCodexTextModel.Should().BeSameAs(model);
                 panel.SelectedCodexReasoningEffort?.Value.Should().Be("xhigh");
 
@@ -1665,8 +1671,9 @@ public sealed class NanoBanana2PanelViewTests : AnimatedGalleryControlTestBase
 
                 GetInlineOptionsHost(view).IsVisible.Should().BeTrue();
                 row.Bounds.Height.Should().Be(rowHeight);
-                view.FindControl<GenerationOptionSelector>("CodexSkillSelector").Should().BeSameAs(selector);
-                panel.SelectedCodexSkill?.Value.Should().Be(LocalCodexSkill.None);
+                view.FindControl<ComboBox>("CodexImageSourceSelector").Should().BeSameAs(selector);
+                panel.SelectedCodexImageSource?.Value.Should().Be(LocalCodexImageModel.Id);
+                ToolTip.GetTip(selector).Should().BeOfType<string>().Which.Should().NotContain("Flare");
             }
             finally
             {
@@ -1763,6 +1770,8 @@ public sealed class NanoBanana2PanelViewTests : AnimatedGalleryControlTestBase
     [InlineData("openrouter-gpt-image-2", "High")]
     [InlineData("openrouter-gpt-image-2-5-sunburst", "Max")]
     [InlineData("openrouter-gpt-image-2-5-flare", "Max")]
+    [InlineData("gpt-image-2-6-sunburst", "Max")]
+    [InlineData("gpt-image-2-6-flare", "Max")]
     public async Task QualityDropDown_WhenGptModelIsSelected_ShowsMaximumWithoutAutomaticOption(
         string modelId, string expectedQuality)
     {
@@ -1906,12 +1915,11 @@ public sealed class NanoBanana2PanelViewTests : AnimatedGalleryControlTestBase
         IImageModelOptionCatalog modelOptionCatalog =
             imageModelOptionCatalog ?? CreateLoadedImageModelOptionCatalog();
         textProvider ??= TestLocalizationTextProvider.Default;
-        LocalCodexSkillCatalog skillCatalog = LocalCodexTestFactory.CreateSkillCatalog();
         NanoBanana2PanelTextFormatter textFormatter = new(textProvider);
 
         return new UniversalNanoBananaPanelViewModel(
             filePickerService ?? new EmptyFilePickerService(),
-            new FixedSecretStore(TestGenerationCredentials.ProviderCredential),
+            TestApiConfiguration.CreateCredentialResolver(new FixedSecretStore(TestGenerationCredentials.ProviderCredential)),
             catalogApiClient
                 ?? new FixedGenerationModelCatalogApiClient(
                     ApiModelMetadataTestCatalog.LoadCatalog()),
@@ -1924,7 +1932,7 @@ public sealed class NanoBanana2PanelViewTests : AnimatedGalleryControlTestBase
                 new PassThroughAttachedImagePreparationService(),
                 new NoOpPanelAttachmentStore()),
             new NanoBanana2GenerationRunner(
-                new NanoBanana2GenerationRequestBuilder(skillCatalog),
+                new NanoBanana2GenerationRequestBuilder(),
                 generationRunDispatcher),
             new NoOpGenerationPanelStateService(),
             new NullImageViewerService(),
@@ -1936,8 +1944,7 @@ public sealed class NanoBanana2PanelViewTests : AnimatedGalleryControlTestBase
             new TestViewModelErrorHandler(),
             textProvider,
             textFormatter,
-            TestApiConfiguration.CreateStateWritePolicy(),
-            skillCatalog);
+            TestApiConfiguration.CreateStateWritePolicy());
     }
 
     private static Task AttachImageFromSourceAsync(

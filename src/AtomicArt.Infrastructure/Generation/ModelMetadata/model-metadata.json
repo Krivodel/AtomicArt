@@ -1,7 +1,6 @@
 {
   "profiles": {
-    "nano-banana-family": {
-      "provider": "google",
+    "image-family": {
       "panelId": "nano-banana",
       "generationCounts": [
         1,
@@ -92,51 +91,42 @@
         "estimatedCharactersPerTextToken": 4
       }
     },
-    "openrouter-image-family": {
-      "provider": "openrouter",
-      "panelId": "nano-banana",
-      "generationCounts": [
-        1,
-        2,
-        3,
-        4
-      ],
-      "temperature": {
-        "minimum": 0.1,
-        "maximum": 2.0,
-        "default": 1.0,
-        "step": 0.1
-      },
-      "attachments": {
-        "maxCount": 14,
-        "maxSingleFileBytes": 7340032,
-        "maxTotalBytes": 524288000,
-        "supportedContentTypes": [
-          "image/png",
-          "image/jpeg",
-          "image/webp",
-          "image/heic",
-          "image/heif"
-        ]
-      },
-      "transportLimits": {
-        "maxRequestBytes": 536870912,
-        "maxResponseBytes": 536870912,
-        "maxResultCount": 1,
-        "maxStatisticsBytes": 4194304,
-        "maxStructureDepth": 64,
-        "maxDiagnosticTextCharacters": 512,
-        "allowedResponseContentTypes": [
-          "image/jpeg",
-          "image/png",
-          "image/webp"
-        ]
-      },
-      "pricing": {
-        "cachedInputTokenPriceMultiplier": 0.1
+    "google": { "provider": "google" },
+    "openrouter": { "provider": "openrouter" },
+    "image-background": {
+      "parameters": {
+        "background": {
+          "type": "string", "required": false, "defaultValue": "auto",
+          "allowedValues": ["auto", "transparent", "opaque"],
+          "presentation": { "labelLocalizationKey": "Generation.Background.Label", "valueLocalizationKeys": {
+            "auto": "Generation.Options.Auto", "transparent": "Generation.Background.Transparent", "opaque": "Generation.Background.Opaque"
+          } }
+        }
       }
     },
-    "openrouter-gpt-image": {
+    "openai-image": {
+      "provider": "openai",
+      "supportsTemperature": false,
+      "maxPromptLength": 32000,
+      "parameters": {
+        "complexity": { "defaultValue": "high" }
+      },
+      "attachments": {
+        "maxSingleFileBytes": 49999999,
+        "maxTotalBytes": 800000000,
+        "supportedContentTypes": ["image/png", "image/jpeg", "image/webp"]
+      },
+      "transportLimits": {
+        "maxRequestBytes": 850000000,
+        "maxResultCount": 10,
+        "allowedResponseContentTypes": ["image/png"]
+      },
+      "pricing": {
+        "imageInputTokenUsdPerMillion": 8.00,
+        "cachedInputTokenPriceMultiplier": 0.25
+      }
+    },
+    "gpt-image": {
       "contextWindowTokens": 131072,
       "maxOutputTokens": 32768,
       "maxPromptLength": 131072,
@@ -195,7 +185,7 @@
   "models": [
     {
       "profiles": [
-        "nano-banana-family",
+        "image-family", "google",
         "extended-aspect-ratios",
         "standard-thinking",
         "text-token-estimation"
@@ -228,7 +218,7 @@
     },
     {
       "profiles": [
-        "nano-banana-family",
+        "image-family", "google",
         "standard-aspect-ratios",
         "standard-thinking",
         "text-token-estimation"
@@ -255,7 +245,7 @@
     },
     {
       "profiles": [
-        "nano-banana-family",
+        "image-family", "google",
         "standard-aspect-ratios",
         "text-token-estimation"
       ],
@@ -285,7 +275,7 @@
     },
     {
       "profiles": [
-        "openrouter-image-family",
+        "image-family", "openrouter",
         "extended-aspect-ratios",
         "standard-thinking",
         "text-token-estimation"
@@ -308,7 +298,7 @@
     },
     {
       "profiles": [
-        "openrouter-image-family",
+        "image-family", "openrouter",
         "extended-aspect-ratios",
         "text-token-estimation"
       ],
@@ -332,8 +322,9 @@
     },
     {
       "profiles": [
-        "openrouter-image-family",
+        "image-family", "openrouter",
         "extended-aspect-ratios",
+        "image-background",
         "text-token-estimation"
       ],
       "id": "openrouter-nano-banana-3",
@@ -354,13 +345,6 @@
       },
       "extendDefaultParameters": true,
       "parameters": {
-        "background": {
-          "type": "string", "required": false, "defaultValue": "auto",
-          "allowedValues": ["auto", "transparent", "opaque"],
-          "presentation": { "labelLocalizationKey": "Generation.Background.Label", "valueLocalizationKeys": {
-            "auto": "Generation.Options.Auto", "transparent": "Generation.Background.Transparent", "opaque": "Generation.Background.Opaque"
-          } }
-        },
         "referenceDetail": {
           "type": "string", "required": false, "defaultValue": "auto",
           "allowedValues": ["auto", "low", "high", "original"],
@@ -381,7 +365,7 @@
     },
     {
       "profiles": [
-        "openrouter-image-family",
+        "image-family", "openrouter",
         "standard-aspect-ratios",
         "standard-thinking",
         "text-token-estimation"
@@ -404,7 +388,7 @@
     },
     {
       "profiles": [
-        "openrouter-image-family",
+        "image-family", "openrouter",
         "standard-aspect-ratios",
         "text-token-estimation"
       ],
@@ -426,8 +410,8 @@
     },
     {
       "profiles": [
-        "openrouter-image-family",
-        "openrouter-gpt-image",
+        "image-family", "openrouter",
+        "gpt-image",
         "text-token-estimation"
       ],
       "id": "openrouter-gpt-image-2",
@@ -436,8 +420,8 @@
     },
     {
       "profiles": [
-        "openrouter-image-family",
-        "openrouter-gpt-image",
+        "image-family", "openrouter",
+        "gpt-image",
         "gpt-image-extended-quality",
         "text-token-estimation"
       ],
@@ -447,8 +431,8 @@
     },
     {
       "profiles": [
-        "openrouter-image-family",
-        "openrouter-gpt-image",
+        "image-family", "openrouter",
+        "gpt-image",
         "gpt-image-extended-quality",
         "text-token-estimation"
       ],
@@ -458,8 +442,8 @@
     },
     {
       "profiles": [
-        "openrouter-image-family",
-        "openrouter-gpt-image",
+        "image-family", "openrouter",
+        "gpt-image",
         "gpt-image-extended-quality",
         "gpt-image-complexity",
         "text-token-estimation"
@@ -470,8 +454,8 @@
     },
     {
       "profiles": [
-        "openrouter-image-family",
-        "openrouter-gpt-image",
+        "image-family", "openrouter",
+        "gpt-image",
         "gpt-image-extended-quality",
         "gpt-image-complexity",
         "text-token-estimation"
@@ -479,6 +463,24 @@
       "id": "openrouter-gpt-image-2-6-flare",
       "displayName": "GPT Image 2.6 Flare",
       "providerModelId": "openai/gpt-image-2.6-flare"
+    },
+    {
+      "profiles": [
+        "image-family", "gpt-image", "gpt-image-extended-quality", "gpt-image-complexity",
+        "image-background", "text-token-estimation", "openai-image"
+      ],
+      "id": "gpt-image-2-6-sunburst",
+      "displayName": "GPT Image 2.6 Sunburst (Напрямую)",
+      "providerModelId": "gpt-image-2.6-sunburst"
+    },
+    {
+      "profiles": [
+        "image-family", "gpt-image", "gpt-image-extended-quality", "gpt-image-complexity",
+        "image-background", "text-token-estimation", "openai-image"
+      ],
+      "id": "gpt-image-2-6-flare",
+      "displayName": "GPT Image 2.6 Flare (Напрямую)",
+      "providerModelId": "gpt-image-2.6-flare"
     }
   ]
 }

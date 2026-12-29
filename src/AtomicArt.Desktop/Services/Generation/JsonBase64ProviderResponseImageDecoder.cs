@@ -34,18 +34,8 @@ public sealed class JsonBase64ProviderResponseImageDecoder
 
     public bool CanDecode(string providerId, string contentType)
     {
-        return (string.Equals(
-                    providerId,
-                    GenerationProviderIds.Google,
-                    StringComparison.Ordinal)
-                || string.Equals(
-                    providerId,
-                    GenerationProviderIds.Test,
-                    StringComparison.Ordinal)
-                || string.Equals(
-                    providerId,
-                    GenerationProviderIds.OpenRouter,
-                    StringComparison.Ordinal))
+        return providerId is GenerationProviderIds.Google or GenerationProviderIds.Test
+                or GenerationProviderIds.OpenRouter or GenerationProviderIds.OpenAI
             && contentType.StartsWith(
                 "application/json",
                 StringComparison.OrdinalIgnoreCase);

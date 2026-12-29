@@ -97,14 +97,7 @@ internal sealed class LocalCodexImageOutput
 
     internal JsonElement? TryHandle(JsonElement request, string threadId, string? turnId)
     {
-        if (LocalCodexProtocol.GetOptionalString(request, "method") != "item/tool/call"
-            || !request.TryGetProperty("params", out JsonElement parameters)
-            || parameters.ValueKind != JsonValueKind.Object
-            || LocalCodexProtocol.GetOptionalString(parameters, "tool") != ToolName
-            || LocalCodexProtocol.GetOptionalString(parameters, "namespace") is not null
-            || LocalCodexProtocol.GetOptionalString(parameters, "threadId") != threadId
-            || LocalCodexProtocol.GetOptionalString(parameters, "turnId") is not { } requestedTurnId
-            || (turnId is not null && requestedTurnId != turnId))
+        if (!LocalCodexToolResult.TryReadCall(request, ToolName, threadId, turnId, out JsonElement parameters))
         {
             return null;
         }

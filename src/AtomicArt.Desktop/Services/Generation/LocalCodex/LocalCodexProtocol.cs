@@ -166,14 +166,21 @@ internal sealed class LocalCodexProtocol(
 
             Reply with text alone only when explicitly asked for information, explanations, recommendations, prompts, or a text response. Use plain text without Markdown. Quote recorded image prompts verbatim only when explicitly requested. If the exact prompt is unavailable, say so explicitly. Say if the image generator is unavailable. Do not run commands, use external tools, or modify files.
             """;
-        string defaultInstructions = options?.SkillId is null
-            ? DefaultInstructions
-            : $"{DefaultInstructions}\n\n{LocalCodexSkillReferenceTool.Instructions}";
+        LocalCodexImagePromptTool? promptTool = options?.ApiImageModel is { } model
+            ? new LocalCodexImagePromptTool(model)
+            : null;
         LocalCodexImageOutput imageOutput = new(inputs);
         List<object> dynamicTools = [];
+        string defaultInstructions = DefaultInstructions;
 
-        if (options?.SkillId is not null)
+        if (promptTool is not null)
         {
+            defaultInstructions = LocalCodexImagePromptTool.Instructions;
+            dynamicTools.Add(promptTool.CreateDefinition());
+        }
+        else if (options?.SkillId is not null)
+        {
+            defaultInstructions = $"{DefaultInstructions}\n\n{LocalCodexSkillReferenceTool.Instructions}";
             dynamicTools.Add(LocalCodexSkillReferenceTool.CreateDefinition());
         }
 
@@ -200,6 +207,7 @@ internal sealed class LocalCodexProtocol(
             modelProvider = ModelProvider,
             model = options?.ModelId,
             developerInstructions = instructions,
+            config = promptTool is null ? null : new { features = new { image_generation = false } },
             dynamicTools
         }, ct).ConfigureAwait(false);
         string threadId = GetId(start.GetProperty("thread"));
@@ -228,7 +236,8 @@ internal sealed class LocalCodexProtocol(
         async Task<JsonElement?> HandleRequestAsync(JsonElement request, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
-            return imageOutput.TryHandle(request, threadId, turnId)
+            return promptTool?.TryHandle(request, threadId, turnId)
+                ?? imageOutput.TryHandle(request, threadId, turnId)
                 ?? (skillPath is not null
                     ? await _referenceTool.TryHandleAsync(request, skillPath, threadId, turnId, token).ConfigureAwait(false)
                     : null);
@@ -281,6 +290,12 @@ internal sealed class LocalCodexProtocol(
                     string? itemType = item.GetProperty("type").GetString();
                     if (itemType == "imageGeneration")
                     {
+                        if (promptTool is not null)
+                        {
+                            throw new GenerationAttemptException(
+                                "Unexpected built-in generator in API mode.", GenerationClientFailureCodes.CodexNoImage, false);
+                        }
+
                         attemptedImage = true;
                         if (item.GetProperty("status").GetString() == "completed")
                         {
@@ -309,13 +324,15 @@ internal sealed class LocalCodexProtocol(
                     }
 
                     string responseText = answers.ToString();
+                    LocalCodexImagePrompt? imagePrompt = imageOutput.Images.Count == 0 ? promptTool?.GetPrompt(turnId) : null;
 
                     if (completed.GetProperty("status").GetString() == "completed"
-                        && (imageOutput.Images.Count > 0 || (!attemptedImage && hasTextAnswer)))
+                        && (imagePrompt is not null || imageOutput.Images.Count > 0 || (!attemptedImage && hasTextAnswer)))
                     {
                         return new LocalCodexTurnResult(threadId, modelId, Array.AsReadOnly(imageOutput.Images.ToArray()), responseText)
                         {
                             ImageFilePaths = imageOutput.ImageFilePaths.ToArray(),
+                            ImagePrompt = imagePrompt,
                             ToolEvents = recorder.CreateSnapshot(),
                             Skill = recorder.Skill
                         };

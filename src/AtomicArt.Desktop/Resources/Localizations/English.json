@@ -76,6 +76,27 @@
         "Label": "Temperature",
         "ValueFormat": "{0:0.0}"
       },
+      "Editor": {
+        "Title": "Mask and markup",
+        "Mask": "Mask",
+        "Markup": "Markup",
+        "Brush": "Brush",
+        "Eraser": "Eraser",
+        "Arrow": "Arrow",
+        "Rectangle": "Rectangle",
+        "Ellipse": "Ellipse",
+        "Undo": "Undo",
+        "Redo": "Redo",
+        "Clear": "Clear",
+        "Apply": "Apply",
+        "Fit": "Fit",
+        "BrushSize": "Brush size",
+        "Color": "Custom color",
+        "MaskSize": "The mask must be smaller than 4 MB. Simplify the selection.",
+        "MarkupSize": "Markup supports images up to 16,777,216 pixels. The layer must be smaller than 50 MB.",
+        "MarkupOpaque": "Leave part of the image unmarked.",
+        "Empty": "The layer is empty. Draw on the image or select Clear."
+      },
       "Background": {
         "Label": "Background",
         "Transparent": "Transparent",
@@ -124,6 +145,7 @@
         "UnsupportedAspectRatio": "The selected model does not support this aspect ratio.",
         "ModelRequestValidation": "The generation request did not pass validation.",
         "GoogleApiKeyMissing": "Enter a Google API key in settings.",
+        "OpenAIApiKeyMissing": "Enter an OpenAI API key in settings.",
         "OpenRouterApiKeyMissing": "Enter an OpenRouter API key in settings.",
         "ModelCatalogLoadFailed": "Could not load the model list. Check the server address in settings."
       },
@@ -137,9 +159,14 @@
       },
       "Skill": {
         "Label": "Skill",
-        "None": "None",
         "ImageGen": "Image Gen",
-        "Unavailable": "The selected skill is unavailable in this Codex installation."
+        "Unavailable": "Image Gen is unavailable in this Codex installation."
+      },
+      "CodexImage": {
+        "Label": "Image generation",
+        "BuiltIn": "Codex",
+        "Sunburst": "API · Sunburst",
+        "Flare": "API · Flare"
       },
       "Thinking": {
         "Label": "Thinking level",
@@ -219,6 +246,7 @@
       "Connection": {
         "Server": "Server",
         "Google": "Google",
+        "OpenAI": "OpenAI",
         "OpenRouter": "OpenRouter",
         "ApiKey": "API key",
         "ManagementKey": "Management key"
@@ -234,6 +262,9 @@
       },
       "GoogleApiKey": {
         "Label": "Google API key"
+      },
+      "OpenAIApiKey": {
+        "Label": "OpenAI API key"
       },
       "OpenRouterApiKey": {
         "Label": "OpenRouter API key"
@@ -364,7 +395,9 @@
         "Quality": "Image quality.",
         "Complexity": "Image detail level.",
         "TextModel": "The Codex model that reads your request and manages image generation.",
-        "Skill": "Additional instructions for Codex when working with images.",
+        "CodexImage": "Generate images in Codex or through the paid OpenAI API.",
+        "CodexImageSunburst": "GPT Image 2.6 Sunburst model.",
+        "CodexImageFlare": "GPT Image 2.6 Flare model.",
         "MoreOptions": "Additional generation settings."
       },
       "Chat": {

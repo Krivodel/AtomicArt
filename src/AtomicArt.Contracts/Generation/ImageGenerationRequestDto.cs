@@ -14,4 +14,5 @@ public sealed record ImageGenerationRequestDto(
     string? Quality = null,
     bool IncludeTemperature = true,
     string? Complexity = null,
-    IReadOnlyDictionary<string, JsonElement>? AdditionalParameters = null);
+    IReadOnlyDictionary<string, JsonElement>? AdditionalParameters = null,
+    GenerationEditLayerDto? EditLayer = null);

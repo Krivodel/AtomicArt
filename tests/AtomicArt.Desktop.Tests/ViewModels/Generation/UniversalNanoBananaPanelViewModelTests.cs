@@ -2,12 +2,14 @@ using System.Text.Json;
 
 using CommunityToolkit.Mvvm.Messaging;
 using FluentAssertions;
+using SkiaSharp;
 using Xunit;
 
 using AtomicArt.Contracts.Generation;
 using AtomicArt.Desktop.Resources;
 using AtomicArt.Desktop.Services;
 using AtomicArt.Desktop.Services.Generation;
+using AtomicArt.Desktop.Services.Generation.Editing;
 using AtomicArt.Desktop.Services.Generation.LocalCodex;
 using AtomicArt.Desktop.Services.Generation.State;
 using AtomicArt.Desktop.Services.Gallery;
@@ -33,49 +35,45 @@ public sealed class UniversalNanoBananaPanelViewModelTests
     private static readonly byte[] PngBytes = [.. GenerationImageFileSignatures.Png, 0x00];
 
     [Theory]
-    [MemberData(nameof(LocalCodexTestFactory.RegisteredSkillIds), MemberType = typeof(LocalCodexTestFactory))]
-    public async Task GenerateCommand_WithAutomaticallyRegisteredSkill_UsesDefinitionForSelectionAndSavedMetadata(string skillId)
+    [InlineData("gpt-image-2-6-flare")]
+    [InlineData("gpt-image-2-6-sunburst")]
+    public async Task GenerateCommand_WithCodexApiImageSource_PreservesChatModelAndSnapshotsOpenAIOptions(string imageModelId)
     {
-        LocalCodexSkillCatalog skills = LocalCodexTestFactory.CreateSkillCatalog();
-        LocalCodexSkill skill = skills.Find(skillId)
-            ?? throw new InvalidOperationException($"The discovered skill '{skillId}' must be registered.");
-        Dictionary<string, string> strings = new(StringComparer.Ordinal)
-        {
-            [skill.LocalizationKey] = "Selected skill"
-        };
-        LocalCodexSettings settings = new();
-        RecordingGenerationPanelStateService state = new()
-        {
-            StateToLoad = new GenerationPanelState
-            {
-                PanelId = GenerationPanelIds.NanoBanana,
-                SelectedModelId = LocalCodexImageModel.Id,
-                CodexSkillId = skill.Id
-            }
-        };
+        ImageModelOptionCatalog catalog = LocalCodexTestFactory.CreateCatalog();
+        RecordingSecretStore secrets = new(TestGenerationCredentials.ProviderCredential);
         CapturingGenerationRunDispatcher dispatcher = new();
+        RecordingGenerationPanelStateService state = new();
         using UniversalNanoBananaPanelViewModel panel = CreateViewModel(
-            imageModelOptionCatalog: new ImageModelOptionCatalog(settings), dispatcher: dispatcher,
-            generationPanelStateService: state, localCodexSettings: settings,
-            textProvider: new TestLocalizationTextProvider(strings), codexSkills: skills);
-
-        await panel.RestoreStateAsync(CancellationToken.None);
-        panel.CodexSkills.Select(option => option.Value).Should().Contain(skill.Id);
-        (panel.SelectedCodexSkill?.DisplayName).Should().Be(strings[skill.LocalizationKey]);
+            imageModelOptionCatalog: catalog, dispatcher: dispatcher, secretStore: secrets, generationPanelStateService: state);
+        panel.SelectedModel = GetModel(panel, LocalCodexImageModel.Id);
+        panel.SelectedCodexImageSource = panel.CodexImageSources.Single(source => source.Value == imageModelId);
+        panel.SelectedResolution = "2K";
+        panel.SelectedQuality = "Xhigh";
+        panel.SelectedComplexity = "Low";
         panel.Prompt = "A boat";
+
         await panel.GenerateCommand.ExecuteAsync(null);
 
-        GenerationRunRequest captured = dispatcher.CapturedRequests.Should().ContainSingle().Which;
-        (captured.CodexTurnOptions?.SkillId).Should().Be(skill.Id);
-        GenerationRequestSettings saved = captured.StartSnapshot.RequestSettings
-            ?? throw new InvalidOperationException("The selected skill must be saved.");
-        saved.GetString(LocalCodexSkill.ParameterName).Should().Be(skill.Id);
-        saved.Parameters[LocalCodexSkill.ParameterName].ValueLocalizationKey.Should().Be(skill.LocalizationKey);
+        panel.ErrorMessage.Should().BeNull();
+        secrets.LastKey.Should().Be(OpenAIApiKeySettingDefinition.SecretNameValue);
+        GenerationRunRequest run = dispatcher.CapturedRequests.Should().ContainSingle().Which;
+        run.Request.ModelId.Should().Be(LocalCodexImageModel.Id);
+        run.CodexTurnOptions?.ApiImageModel?.Id.Should().Be(imageModelId);
+        run.CodexTurnOptions?.SkillId.Should().BeNull();
+        run.Request.Quality.Should().Be("xhigh");
+        run.Request.Complexity.Should().Be("low");
+        run.Request.AdditionalParameters?.Keys.Should().Equal(GenerationParameterNames.Background);
+        GenerationRequestSettings snapshot = run.StartSnapshot.RequestSettings ?? throw new InvalidOperationException();
+        snapshot.GetString(LocalCodexTurnOptions.ImageSourceParameter).Should().Be(imageModelId);
+        run.Request.Resolution.Should().Be("2K");
+        state.SavedStates.Last().CodexImageModelId.Should().Be(imageModelId);
 
-        panel.ResetCodexSkillCommand.Execute(null);
+        panel.SelectedCodexImageSource = panel.CodexImageSources.Single(source => source.Value == LocalCodexImageModel.Id);
 
-        (panel.SelectedCodexSkill?.Value).Should().Be(LocalCodexSkill.None);
-        state.SavedStates.Last().CodexSkillId.Should().BeNull();
+        panel.IsCodexApi.Should().BeFalse();
+        panel.SupportsQuality.Should().BeFalse();
+        panel.AdditionalOptions.Should().BeEmpty();
+        panel.SelectedResolution.Should().Be(LocalCodexImageModel.Automatic);
     }
 
     [Fact]
@@ -107,7 +105,6 @@ public sealed class UniversalNanoBananaPanelViewModelTests
         LocalCodexTextModel model = new("gpt-6.2-astra", "GPT-6.2 Astra", new[] { "medium", "high" }, "medium");
         viewModel.SelectedCodexTextModel = model;
         viewModel.SelectedCodexReasoningEffort = viewModel.CodexReasoningEfforts.Single(effort => effort.Value == "high");
-        viewModel.SelectedCodexSkill = viewModel.CodexSkills.Single(skill => skill.Value == ImageGenCodexSkillDefinition.SkillId);
         viewModel.SelectedAspectRatio = "21:9";
         viewModel.Prompt = "A blue circle";
         viewModel.GenerationCount = 2;
@@ -116,7 +113,7 @@ public sealed class UniversalNanoBananaPanelViewModelTests
 
         dispatcher.CapturedRequests.Should().HaveCount(2).And.AllSatisfy(request =>
         {
-            request.CodexTurnOptions.Should().Be(new LocalCodexTurnOptions(model.Id, model.DisplayName, "high", ImageGenCodexSkillDefinition.SkillId));
+            request.CodexTurnOptions.Should().Be(new LocalCodexTurnOptions(model.Id, model.DisplayName, "high"));
             request.StartSnapshot.ModelDisplayName.Should().Be("Codex, GPT-6.2 Astra");
             request.StartSnapshot.Prompt.Should().Be("A blue circle");
             GenerationRequestSettings snapshot = request.StartSnapshot.RequestSettings
@@ -124,63 +121,51 @@ public sealed class UniversalNanoBananaPanelViewModelTests
             snapshot.CodexTextModelId.Should().Be(model.Id);
             snapshot.GetString(GenerationParameterNames.AspectRatio).Should().Be("21:9");
             snapshot.GetString(GenerationParameterNames.ThinkingLevel).Should().Be("high");
-            snapshot.GetString(LocalCodexSkill.ParameterName).Should().Be(ImageGenCodexSkillDefinition.SkillId);
-            snapshot.Parameters[LocalCodexSkill.ParameterName].ValueLocalizationKey.Should().Be(ImageGenCodexSkillDefinition.NameLocalizationKey);
+            request.CodexTurnOptions?.SkillId.Should().Be(LocalCodexTurnOptions.ImageGenSkill);
+            snapshot.Parameters.Should().NotContainKey(LocalCodexTurnOptions.ImageSourceParameter);
             request.Request.AspectRatio.Should().Be("21:9");
             request.Request.ThinkingLevel.Should().BeNull();
         });
     }
 
     [Fact]
-    public async Task GenerateCommand_WithSkillAndNoTextModel_UsesConfiguredModelWithSelectedSkill()
+    public async Task GenerateCommand_WithoutTextModel_UsesConfiguredModelWithImageGen()
     {
         LocalCodexSettings settings = new();
         CapturingGenerationRunDispatcher dispatcher = new();
         using UniversalNanoBananaPanelViewModel panel = CreateViewModel(
             imageModelOptionCatalog: new ImageModelOptionCatalog(settings), dispatcher: dispatcher, localCodexSettings: settings);
-        panel.SelectedCodexSkill = panel.CodexSkills.Single(skill => skill.Value == ImageGenCodexSkillDefinition.SkillId);
         panel.Prompt = "A boat";
 
         await panel.GenerateCommand.ExecuteAsync(null);
 
         dispatcher.CapturedRequests.Should().ContainSingle().Which.CodexTurnOptions.Should()
-            .Be(new LocalCodexTurnOptions(null, null, null, ImageGenCodexSkillDefinition.SkillId));
+            .Be(new LocalCodexTurnOptions(null, null, null));
     }
 
     [Theory]
-    [InlineData(null, LocalCodexSkill.None)]
-    [InlineData(ImageGenCodexSkillDefinition.SkillId, ImageGenCodexSkillDefinition.SkillId)]
-    [InlineData("removed-skill", LocalCodexSkill.None)]
-    public async Task RestoreStateAsync_WithSavedSkill_RestoresSupportedChoice(string? savedSkill, string expectedSkill)
+    [InlineData(null, LocalCodexImageModel.Id)]
+    [InlineData("gpt-image-2-6-sunburst", "gpt-image-2-6-sunburst")]
+    [InlineData("openrouter-gpt-image-2-6-flare", LocalCodexImageModel.Id)]
+    public async Task RestoreStateAsync_WithCodexImageSource_RestoresOnlyAvailableOpenAIModels(string? saved, string expected)
     {
-        LocalCodexSettings settings = new();
         RecordingGenerationPanelStateService stateService = new()
         {
             StateToLoad = new GenerationPanelState
             {
                 PanelId = GenerationPanelIds.NanoBanana,
                 SelectedModelId = LocalCodexImageModel.Id,
-                CodexSkillId = savedSkill
+                CodexImageModelId = saved,
+                Resolution = "2K"
             }
         };
         using UniversalNanoBananaPanelViewModel panel = CreateViewModel(
-            imageModelOptionCatalog: new ImageModelOptionCatalog(settings),
-            generationPanelStateService: stateService, localCodexSettings: settings);
+            imageModelOptionCatalog: LocalCodexTestFactory.CreateCatalog(), generationPanelStateService: stateService);
 
         await panel.RestoreStateAsync(CancellationToken.None);
 
-        panel.SelectedCodexSkill?.Value.Should().Be(expectedSkill);
-    }
-
-    [Fact]
-    public void SelectedCodexSkill_WhenChanged_SavesPanelState()
-    {
-        RecordingGenerationPanelStateService stateService = new();
-        using UniversalNanoBananaPanelViewModel panel = CreateViewModel(generationPanelStateService: stateService);
-
-        panel.SelectedCodexSkill = panel.CodexSkills.Single(skill => skill.Value == ImageGenCodexSkillDefinition.SkillId);
-
-        stateService.SavedStates.Should().ContainSingle().Which.CodexSkillId.Should().Be(ImageGenCodexSkillDefinition.SkillId);
+        panel.SelectedCodexImageSource?.Value.Should().Be(expected);
+        panel.SelectedResolution.Should().Be(expected == LocalCodexImageModel.Id ? LocalCodexImageModel.Automatic : "2K");
     }
 
     [Fact]
@@ -219,28 +204,26 @@ public sealed class UniversalNanoBananaPanelViewModelTests
 
     [Theory]
     [InlineData(null, "Codex, GPT-6.2 Astra", null, "high", null)]
-    [InlineData("gpt-6.2-astra", "Codex, Old name", "medium", "medium", ImageGenCodexSkillDefinition.SkillId)]
+    [InlineData("gpt-6.2-astra", "Codex, Old name", "medium", "medium", "gpt-image-2-6-flare")]
     [InlineData("gpt-6.2-astra", "Codex, GPT-6.2 Astra", "retired-effort", "xhigh", null)]
     public async Task ReuseGenerationCommand_WithSavedCodexGeneration_RestoresModelAndEffort(
-        string? savedModelId, string modelDisplayName, string? savedEffort, string expectedEffort, string? savedSkill)
+        string? savedModelId, string modelDisplayName, string? savedEffort, string expectedEffort, string? savedSource)
     {
         LocalCodexSettings settings = new();
         using UniversalNanoBananaPanelViewModel panel = CreateViewModel(
-            imageModelOptionCatalog: new ImageModelOptionCatalog(settings), localCodexSettings: settings);
+            imageModelOptionCatalog: LocalCodexTestFactory.CreateCatalog(), localCodexSettings: settings);
         LocalCodexTextModel first = new("gpt-6.2-sol", "GPT-6.2 Sol", new[] { "high", "xhigh" }, "high");
         LocalCodexTextModel second = new("gpt-6.2-astra", "GPT-6.2 Astra", new[] { "medium", "high", "xhigh" }, "medium");
         panel.CodexTextModels = new[] { first, second };
         panel.SelectedCodexTextModel = first;
         panel.SelectedCodexReasoningEffort = panel.CodexReasoningEfforts.Single(effort => effort.Value == "high");
-        panel.SelectedCodexSkill = panel.CodexSkills.Single(skill =>
-            skill.Value == (savedSkill is null ? ImageGenCodexSkillDefinition.SkillId : LocalCodexSkill.None));
         using GalleryViewModel gallery = GalleryViewModelTestFactory.CreateViewModel();
         gallery.ConfigureGenerationPresetTarget(panel);
         GenerationRequestSettings? requestSettings = savedModelId is null || savedEffort is null
             ? null
             : GenerationRequestSettingsTestFactory.Create(
                 (GenerationParameterNames.ThinkingLevel, savedEffort),
-                (LocalCodexSkill.ParameterName, savedSkill ?? LocalCodexSkill.None))
+                (LocalCodexTurnOptions.ImageSourceParameter, savedSource ?? LocalCodexImageModel.Id))
                 with { CodexTextModelId = savedModelId };
         GalleryItemState state = new()
         {
@@ -264,7 +247,7 @@ public sealed class UniversalNanoBananaPanelViewModelTests
 
         panel.SelectedCodexTextModel.Should().Be(savedModelId is null ? first : second);
         (panel.SelectedCodexReasoningEffort?.Value).Should().Be(expectedEffort);
-        panel.SelectedCodexSkill?.Value.Should().Be(savedSkill ?? LocalCodexSkill.None);
+        panel.SelectedCodexImageSource?.Value.Should().Be(savedSource ?? LocalCodexImageModel.Id);
     }
 
     [Fact]
@@ -656,6 +639,111 @@ public sealed class UniversalNanoBananaPanelViewModelTests
         viewModel.ErrorMessage.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData("gpt-image-2-6-sunburst")]
+    [InlineData("gpt-image-2-6-flare")]
+    public async Task GenerateCommand_WithDirectOpenAI_UsesSeparateCredentialAndParallelRequests(string modelId)
+    {
+        CapturingGenerationRunDispatcher dispatcher = new();
+        RecordingSecretStore secrets = new(TestGenerationCredentials.ProviderCredential);
+        using UniversalNanoBananaPanelViewModel panel = CreateViewModel(dispatcher: dispatcher, secretStore: secrets);
+        panel.SelectedModel = GetModel(panel, modelId);
+        panel.Prompt = "Два пейзажа";
+        panel.SelectedResolution = "2K";
+        panel.GenerationCount = 2;
+        panel.AdditionalOptions.Single(option => option.Name == GenerationParameterNames.Background).ApplyValue("transparent");
+
+        await panel.GenerateCommand.ExecuteAsync(null);
+
+        panel.ErrorMessage.Should().BeNull();
+        panel.SupportsTemperature.Should().BeFalse();
+        panel.QualityLevels.Select(level => level.Value).Should().Equal("Low", "Medium", "High", "Xhigh", "Max");
+        secrets.LastKey.Should().Be(OpenAIApiKeySettingDefinition.SecretNameValue);
+        dispatcher.CapturedRequests.Should().HaveCount(2).And.AllSatisfy(run =>
+        {
+            run.Request.GenerationCount.Should().Be(1);
+            run.Request.Quality.Should().Be("max");
+            run.Request.Complexity.Should().Be("high");
+            run.Request.IncludeTemperature.Should().BeFalse();
+            run.Request.AdditionalParameters?.Keys.Should().Equal(GenerationParameterNames.Background);
+            run.Request.AdditionalParameters?[GenerationParameterNames.Background].GetString().Should().Be("transparent");
+            run.Request.Resolution.Should().Be("2K");
+            run.StartSnapshot.RequestSettings?.Parameters.Should().NotContainKey("imageCount");
+        });
+    }
+
+    [Theory]
+    [InlineData("gpt-image-2-6-sunburst", null)]
+    [InlineData("gpt-image-2-6-flare", null)]
+    [InlineData(LocalCodexImageModel.Id, "gpt-image-2-6-sunburst")]
+    [InlineData(LocalCodexImageModel.Id, "gpt-image-2-6-flare")]
+    public async Task RestoreStateAsync_WithOpenAIAutomaticOptions_RestoresPresetDefaults(
+        string modelId, string? codexImageModelId)
+    {
+        RecordingGenerationPanelStateService state = new()
+        {
+            StateToLoad = new GenerationPanelState
+            {
+                PanelId = GenerationPanelIds.NanoBanana,
+                SelectedModelId = modelId,
+                CodexImageModelId = codexImageModelId,
+                AspectRatio = "16:9",
+                Resolution = "auto",
+                Quality = "Auto",
+                AdditionalParameters = new Dictionary<string, JsonElement>
+                {
+                    ["imageCount"] = JsonSerializer.SerializeToElement(3)
+                }
+            }
+        };
+        using UniversalNanoBananaPanelViewModel panel = CreateViewModel(
+            imageModelOptionCatalog: LocalCodexTestFactory.CreateCatalog(), generationPanelStateService: state);
+
+        await panel.RestoreStateAsync(CancellationToken.None);
+
+        panel.Resolutions.Should().Equal("1K", "2K", "4K");
+        panel.SelectedResolution.Should().Be("1K");
+        panel.SelectedAspectRatio.Should().Be("16:9");
+        panel.SelectedQualityOption?.Value.Should().Be("Max");
+        panel.AdditionalOptions.Select(option => option.Name).Should().Equal(GenerationParameterNames.Background);
+    }
+
+    [Fact]
+    public async Task GenerateCommand_WithOpenAIMask_PreservesSourceAndDetachesLayerOnReorder()
+    {
+        CapturingGenerationRunDispatcher dispatcher = new();
+        using UniversalNanoBananaPanelViewModel panel = CreateViewModel(dispatcher: dispatcher);
+        panel.SelectedModel = GetModel(panel, "gpt-image-2-6-flare");
+        panel.Prompt = "Замени фон";
+        byte[] source = EncodedImageTestData.Create(128, 64, SKColors.Blue);
+        await panel.AttachImagesCommand.ExecuteAsync(new AttachedImageDto[]
+        {
+            new("first.png", GenerationImageContentTypes.Png, source),
+            new("second.png", GenerationImageContentTypes.Png, EncodedImageTestData.Create(64, 128, SKColors.Red))
+        });
+        ReferenceEditorViewModel editor = panel.ReferenceEditor;
+        await editor.OpenCommand.ExecuteAsync(null);
+        editor.AddStrokeCommand.Execute(new ReferenceEditStroke(
+            ReferenceEditTool.Brush, 10, SKColors.Red, [new SKPoint(48, 32), new SKPoint(80, 32)]));
+        await editor.ApplyCommand.ExecuteAsync(null);
+
+        await panel.GenerateCommand.ExecuteAsync(null);
+        await panel.ReorderAttachmentCommand.ExecuteAsync(new AttachedImageReorderRequest(panel.AttachedImages[1], 0));
+
+        editor.IsOpen.Should().BeFalse();
+        editor.HasLayer.Should().BeFalse();
+        GenerationRunRequest run = dispatcher.CapturedRequests.Single();
+        run.Request.AttachedImages.Should().HaveCount(2);
+        run.Request.AttachedImages[0].Content.Should().Equal(source);
+        GenerationEditLayerDto layer = run.Request.EditLayer ?? throw new InvalidOperationException(editor.ErrorMessage);
+        layer.Kind.Should().Be(GenerationEditLayerKind.Mask);
+        using SKBitmap mask = SKBitmap.Decode(layer.Content);
+        mask.Width.Should().Be(128);
+        mask.Height.Should().Be(64);
+        mask.GetPixel(64, 32).Alpha.Should().Be(0);
+        mask.GetPixel(64, 0).Alpha.Should().Be(255);
+    }
+
     [Fact]
     public async Task GenerateCommand_WithNanoBanana3AdditionalOptions_PassesValuesAndPersistsHistorySettings()
     {
@@ -862,6 +950,7 @@ public sealed class UniversalNanoBananaPanelViewModelTests
         await viewModel.GenerateCommand.ExecuteAsync(null);
 
         viewModel.IsLoading.Should().BeFalse();
+        secretStore.LastKey.Should().Be(GoogleApiKeySettingDefinition.SecretNameValue);
         viewModel.ErrorMessage.Should().Be(TestLocalizationTextProvider.Default.Get(GenerationUiLocalizationKeys.Errors.GoogleApiKeyMissing));
         lifecycleEventHub.PublishedEvents.Should().BeEmpty();
     }
@@ -1919,7 +2008,7 @@ public sealed class UniversalNanoBananaPanelViewModelTests
     [Theory]
     [InlineData(GenerationProviderIds.Google, GenerationProviderModelIds.GptImage2)]
     [InlineData(GenerationProviderIds.OpenRouter, "other/image-model")]
-    public void SelectedModel_WithQualityOutsideOpenRouterGptScope_PreservesAutomaticOption(
+    public void SelectedModel_OutsideGptImageProviders_PreservesAutomaticQuality(
         string provider, string providerModelId)
     {
         using UniversalNanoBananaPanelViewModel viewModel = CreateViewModel();
@@ -2495,11 +2584,9 @@ public sealed class UniversalNanoBananaPanelViewModelTests
         IUiThreadDispatcher? uiThreadDispatcher = null,
         bool initializeCatalog = true,
         LocalCodexSettings? localCodexSettings = null,
-        ILocalizationTextProvider? textProvider = null,
-        LocalCodexSkillCatalog? codexSkills = null)
+        ILocalizationTextProvider? textProvider = null)
     {
         ILocalizationTextProvider localization = textProvider ?? TestLocalizationTextProvider.Default;
-        LocalCodexSkillCatalog skillCatalog = codexSkills ?? LocalCodexTestFactory.CreateSkillCatalog();
         IImageGenerationApiClient generationApiClient = apiClient ?? new SuccessfulImageGenerationApiClient();
         IGenerationLifecycleEventHub generationLifecycleEventHub =
             lifecycleEventHub ?? new TestGenerationLifecycleEventHub();
@@ -2512,7 +2599,8 @@ public sealed class UniversalNanoBananaPanelViewModelTests
 
         UniversalNanoBananaPanelViewModel viewModel = new(
             new EmptyFilePickerService(),
-            secretStore ?? new RecordingSecretStore(TestGenerationCredentials.ProviderCredential),
+            TestApiConfiguration.CreateCredentialResolver(
+                secretStore ?? new RecordingSecretStore(TestGenerationCredentials.ProviderCredential)),
             catalogApiClient ?? new SuccessfulGenerationModelCatalogApiClient(),
             imageModelOptionCatalog ?? CreateImageModelOptionCatalog(initializeCatalog),
             apiEndpointService ?? TestApiEndpointServiceFactory.Create(),
@@ -2523,7 +2611,7 @@ public sealed class UniversalNanoBananaPanelViewModelTests
                 attachmentPreparationService ?? new PassThroughAttachedImagePreparationService(),
                 attachmentStore ?? new InMemoryPanelAttachmentStore()),
             new NanoBanana2GenerationRunner(
-                new NanoBanana2GenerationRequestBuilder(skillCatalog),
+                new NanoBanana2GenerationRequestBuilder(),
                 generationRunDispatcher),
             generationPanelStateService ?? new RecordingGenerationPanelStateService(),
             imageViewerService ?? new RecordingImageViewerService(),
@@ -2537,8 +2625,7 @@ public sealed class UniversalNanoBananaPanelViewModelTests
             localization,
             new NanoBanana2PanelTextFormatter(
                 localization),
-            TestApiConfiguration.CreateStateWritePolicy(),
-            skillCatalog);
+            TestApiConfiguration.CreateStateWritePolicy());
 
         return viewModel;
     }
@@ -3096,6 +3183,7 @@ public sealed class UniversalNanoBananaPanelViewModelTests
     {
         private readonly string? _value;
         public int GetCallCount { get; private set; }
+        public string? LastKey { get; private set; }
 
         public RecordingSecretStore(string? value)
         {
@@ -3104,7 +3192,7 @@ public sealed class UniversalNanoBananaPanelViewModelTests
 
         public Task<string?> GetSecretAsync(string key, CancellationToken ct)
         {
-            key.Should().Be(GoogleApiKeySettingDefinition.SecretNameValue);
+            LastKey = key;
             GetCallCount++;
 
             return Task.FromResult(_value);

@@ -8,13 +8,6 @@ namespace AtomicArt.Desktop.Services.Generation;
 
 public sealed class NanoBanana2GenerationRequestBuilder : IGenerationModelService
 {
-    private readonly LocalCodexSkillCatalog _codexSkills;
-
-    public NanoBanana2GenerationRequestBuilder(LocalCodexSkillCatalog codexSkills)
-    {
-        _codexSkills = codexSkills ?? throw new ArgumentNullException(nameof(codexSkills));
-    }
-
     public ImageGenerationRequestDto CreateValidatedRequest(
         ImageModelOption selectedModel,
         string prompt,
@@ -71,7 +64,7 @@ public sealed class NanoBanana2GenerationRequestBuilder : IGenerationModelServic
             parameters.Quality,
             parameters.IncludeTemperature,
             parameters.Complexity,
-            parameters.AdditionalParameters);
+            parameters.AdditionalParameters) with { EditLayer = parameters.EditLayer };
     }
 
     internal GenerationStartSnapshot CreateStartSnapshot(
@@ -86,6 +79,8 @@ public sealed class NanoBanana2GenerationRequestBuilder : IGenerationModelServic
             throw new ArgumentException("Request and model metadata must refer to the same model.", nameof(parameters));
         }
 
+        LocalCodexTurnOptions? codexOptions = LocalCodexImageModel.Matches(request.ModelId) ? parameters.CodexTurnOptions : null;
+        ImageModelOption imageModel = codexOptions?.ApiImageModel ?? parameters.SelectedModel;
         Dictionary<string, GenerationSavedParameter> savedParameters = GenerationWireParameters
             .Create(request)
             .ToDictionary(
@@ -93,10 +88,9 @@ public sealed class NanoBanana2GenerationRequestBuilder : IGenerationModelServic
                 parameter => GenerationParameterText.Describe(
                     parameter.Key,
                     parameter.Value,
-                    parameters.SelectedModel),
+                    imageModel),
                 StringComparer.Ordinal);
         bool isLocalCodex = LocalCodexImageModel.Matches(request.ModelId);
-        LocalCodexTurnOptions? codexOptions = isLocalCodex ? parameters.CodexTurnOptions : null;
 
         if (codexOptions?.ReasoningEffort is { } effort)
         {
@@ -106,12 +100,11 @@ public sealed class NanoBanana2GenerationRequestBuilder : IGenerationModelServic
                 parameters.SelectedModel);
         }
 
-        if (codexOptions?.SkillId is { } skillId)
+        if (codexOptions?.ApiImageModel is { } apiModel)
         {
-            LocalCodexSkill skill = _codexSkills.Find(skillId)
-                ?? throw new ArgumentException($"The Codex skill '{skillId}' is not registered.", nameof(parameters));
-            savedParameters[LocalCodexSkill.ParameterName] = new GenerationSavedParameter(
-                JsonSerializer.SerializeToElement(skill.Id), GenerationUiLocalizationKeys.Skill.Label, skill.LocalizationKey);
+            savedParameters[LocalCodexTurnOptions.ImageSourceParameter] = new GenerationSavedParameter(
+                JsonSerializer.SerializeToElement(apiModel.Id), GenerationUiLocalizationKeys.CodexImage.Label,
+                LocalCodexImageModel.GetImageSourceKeys(apiModel)?.Label);
         }
 
         GenerationRequestSettings settings = new(savedParameters, codexOptions?.ModelId);

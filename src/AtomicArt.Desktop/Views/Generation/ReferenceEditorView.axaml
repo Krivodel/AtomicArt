@@ -1,0 +1,164 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:controls="using:AtomicArt.Desktop.Controls"
+             xmlns:editing="using:AtomicArt.Desktop.Controls.Generation"
+             xmlns:generation="using:AtomicArt.Desktop.ViewModels.Generation"
+             xmlns:i18n="https://codewf.com"
+             xmlns:overlays="using:AtomicArt.Desktop.Controls.Overlays"
+             xmlns:resources="using:AtomicArt.Desktop.Resources"
+             xmlns:views="using:AtomicArt.Desktop.Views.Generation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="AtomicArt.Desktop.Views.Generation.ReferenceEditorView"
+             x:DataType="generation:ReferenceEditorViewModel">
+    <UserControl.KeyBindings>
+        <KeyBinding Gesture="Ctrl+Z" Command="{Binding UndoCommand}" />
+        <KeyBinding Gesture="Ctrl+Y" Command="{Binding RedoCommand}" />
+        <KeyBinding Gesture="Ctrl+Shift+Z" Command="{Binding RedoCommand}" />
+    </UserControl.KeyBindings>
+    <UserControl.Resources>
+        <StreamGeometry x:Key="EditorUndoIcon">M8 5L3 10L8 15 M3 10H14A6 6 0 0 1 14 22</StreamGeometry>
+        <StreamGeometry x:Key="EditorBrushIcon">M4 20L8 19L20 7L17 4L5 16Z M14 7L17 10</StreamGeometry>
+        <StreamGeometry x:Key="EditorEraserIcon">M3 15L14 4L21 11L12 20H8Z M8 10L15 17 M11 20H21</StreamGeometry>
+        <StreamGeometry x:Key="EditorArrowIcon">M4 20L20 4 M9 4H20V15</StreamGeometry>
+        <StreamGeometry x:Key="EditorRectangleIcon">M4 5H20V19H4Z</StreamGeometry>
+        <StreamGeometry x:Key="EditorEllipseIcon">M21 12A9 7 0 1 1 3 12A9 7 0 1 1 21 12</StreamGeometry>
+    </UserControl.Resources>
+    <UserControl.Styles>
+        <Style Selector="Button.editor-action">
+            <Setter Property="Width" Value="{StaticResource GenerationCardActionSize}" />
+            <Setter Property="Height" Value="{StaticResource GenerationCardActionSize}" />
+            <Setter Property="Foreground" Value="{StaticResource MetadataTextBrush}" />
+        </Style>
+        <Style Selector="Button.editor-action Path.metadata-outline-icon">
+            <Setter Property="Width" Value="{StaticResource ContextMenuIconSize}" />
+            <Setter Property="Height" Value="{StaticResource ContextMenuIconSize}" />
+        </Style>
+        <Style Selector="Button.editor-clear:pointerover">
+            <Setter Property="Foreground" Value="{StaticResource GalleryDeleteIconColor}" />
+        </Style>
+        <Style Selector="TabStripItem Path.metadata-outline-icon">
+            <Setter Property="Width" Value="24" />
+            <Setter Property="Height" Value="24" />
+            <Setter Property="Stretch" Value="None" />
+            <Setter Property="StrokeThickness" Value="1.65" />
+            <Setter Property="Stroke" Value="{Binding $parent[TabStripItem].Foreground}" />
+        </Style>
+    </UserControl.Styles>
+    <overlays:ModalOverlayControl MaxWidth="1200"
+                                  MaxHeight="880"
+                                  HorizontalAlignment="Stretch"
+                                  VerticalAlignment="Stretch"
+                                  Classes="gradient-surface"
+                                  Foreground="{StaticResource MetadataTextBrush}"
+                                  AutomationProperties.Name="{i18n:I18n {x:Static resources:GenerationUiLocalizationKeys+Editor.Title}}"
+                                  CloseCommand="{Binding CloseCommand}">
+        <overlays:ModalOverlayControl.Header>
+            <TabStrip IsEnabled="{Binding CanEdit}"
+                      Theme="{StaticResource SettingsTabStripTheme}"
+                      SelectedIndex="{Binding ModeIndex, Mode=TwoWay}">
+                <TabStripItem Content="{i18n:I18n {x:Static resources:GenerationUiLocalizationKeys+Editor.Mask}}" />
+                <TabStripItem Content="{i18n:I18n {x:Static resources:GenerationUiLocalizationKeys+Editor.Markup}}" />
+            </TabStrip>
+        </overlays:ModalOverlayControl.Header>
+        <overlays:ModalOverlayControl.HeaderAccessory>
+            <StackPanel Margin="0,0,10,0"
+                        Orientation="Horizontal"
+                        Spacing="4">
+                <Button Classes="Icon editor-action"
+                        AutomationProperties.Name="{i18n:I18n {x:Static resources:GenerationUiLocalizationKeys+Editor.Undo}}"
+                        Command="{Binding UndoCommand}">
+                    <Path Classes="metadata-outline-icon" Data="{StaticResource EditorUndoIcon}" />
+                </Button>
+                <Button Classes="Icon editor-action"
+                        AutomationProperties.Name="{i18n:I18n {x:Static resources:GenerationUiLocalizationKeys+Editor.Redo}}"
+                        Command="{Binding RedoCommand}">
+                    <Path Classes="metadata-outline-icon" RenderTransform="scaleX(-1)" Data="{StaticResource EditorUndoIcon}" />
+                </Button>
+                <Button Classes="Icon editor-action editor-clear"
+                        AutomationProperties.Name="{i18n:I18n {x:Static resources:GenerationUiLocalizationKeys+Editor.Clear}}"
+                        Command="{Binding ClearCommand}">
+                    <Path Classes="metadata-outline-icon" Data="{StaticResource GalleryContextMenuDeleteIcon}" />
+                </Button>
+            </StackPanel>
+        </overlays:ModalOverlayControl.HeaderAccessory>
+        <overlays:ModalOverlayControl.Body>
+            <Grid Margin="18,6,18,16"
+                  RowDefinitions="Auto,*,Auto,Auto"
+                  RowSpacing="10">
+                <WrapPanel IsEnabled="{Binding CanEdit}" ItemSpacing="16">
+                    <TabStrip VerticalAlignment="Center"
+                              Theme="{StaticResource SettingsTabStripTheme}"
+                              SelectedIndex="{Binding ToolIndex, Mode=TwoWay}">
+                        <TabStripItem AutomationProperties.Name="{i18n:I18n {x:Static resources:GenerationUiLocalizationKeys+Editor.Brush}}">
+                            <Path Classes="metadata-outline-icon" Data="{StaticResource EditorBrushIcon}" />
+                        </TabStripItem>
+                        <TabStripItem AutomationProperties.Name="{i18n:I18n {x:Static resources:GenerationUiLocalizationKeys+Editor.Eraser}}">
+                            <Path Classes="metadata-outline-icon" Data="{StaticResource EditorEraserIcon}" />
+                        </TabStripItem>
+                        <TabStripItem AutomationProperties.Name="{i18n:I18n {x:Static resources:GenerationUiLocalizationKeys+Editor.Arrow}}">
+                            <Path Classes="metadata-outline-icon" Data="{StaticResource EditorArrowIcon}" />
+                        </TabStripItem>
+                        <TabStripItem AutomationProperties.Name="{i18n:I18n {x:Static resources:GenerationUiLocalizationKeys+Editor.Rectangle}}">
+                            <Path Classes="metadata-outline-icon" Data="{StaticResource EditorRectangleIcon}" />
+                        </TabStripItem>
+                        <TabStripItem AutomationProperties.Name="{i18n:I18n {x:Static resources:GenerationUiLocalizationKeys+Editor.Ellipse}}">
+                            <Path Classes="metadata-outline-icon" Data="{StaticResource EditorEllipseIcon}" />
+                        </TabStripItem>
+                    </TabStrip>
+                    <views:ReferenceMarkupPalette VerticalAlignment="Center" IsVisible="{Binding IsMarkup}" />
+                </WrapPanel>
+                <Border Grid.Row="1"
+                        Background="{StaticResource MetadataPreviewBrush}"
+                        ClipToBounds="True"
+                        CornerRadius="{StaticResource ShellCornerRadius}">
+                    <controls:PanZoomControl x:Name="Viewport"
+                                             Background="Transparent"
+                                             IsEnabled="{Binding CanEdit}"
+                                             PanWithLeftButton="False">
+                        <Border Background="{StaticResource GalleryCheckerboardBrush}">
+                            <editing:ReferenceEditorCanvas Cursor="Cross" Focusable="True" />
+                        </Border>
+                    </controls:PanZoomControl>
+                </Border>
+                <ProgressBar Grid.Row="1"
+                             Height="3"
+                             VerticalAlignment="Top"
+                             IsIndeterminate="True"
+                             IsVisible="{Binding IsLoading}" />
+                <TextBlock Grid.Row="2"
+                           Classes="error-message danger-text"
+                           IsVisible="{Binding HasErrorMessage}"
+                           Text="{Binding ErrorMessage}" />
+                <Grid Grid.Row="3"
+                      ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto"
+                      ColumnSpacing="12">
+                    <TextBlock VerticalAlignment="Center" Text="{i18n:I18n {x:Static resources:GenerationUiLocalizationKeys+Editor.BrushSize}}" />
+                    <Slider Grid.Column="1"
+                            Width="180"
+                            HorizontalAlignment="Stretch"
+                            VerticalAlignment="Center"
+                            IsEnabled="{Binding CanEdit}"
+                            IsSnapToTickEnabled="True"
+                            Minimum="1"
+                            Maximum="256"
+                            TickFrequency="1"
+                            Value="{Binding BrushSize, Mode=TwoWay}" />
+                    <TextBlock Grid.Column="2"
+                               MinWidth="54"
+                               VerticalAlignment="Center"
+                               Text="{Binding BrushSize, StringFormat='{}{0:0} px'}" />
+                    <Button Grid.Column="4"
+                            Classes="Icon editor-action"
+                            IsEnabled="{Binding CanEdit}"
+                            AutomationProperties.Name="{i18n:I18n {x:Static resources:GenerationUiLocalizationKeys+Editor.Fit}}"
+                            Command="{Binding #Viewport.FitCommand}">
+                        <Path Classes="metadata-outline-icon" Data="{StaticResource AppFitIcon}" />
+                    </Button>
+                    <Button Grid.Column="5"
+                            Classes="metadata-repeat"
+                            Content="{i18n:I18n {x:Static resources:GenerationUiLocalizationKeys+Editor.Apply}}"
+                            Command="{Binding ApplyCommand}" />
+                </Grid>
+            </Grid>
+        </overlays:ModalOverlayControl.Body>
+    </overlays:ModalOverlayControl>
+</UserControl>

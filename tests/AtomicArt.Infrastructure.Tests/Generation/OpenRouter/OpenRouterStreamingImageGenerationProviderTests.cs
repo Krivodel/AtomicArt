@@ -36,7 +36,7 @@ public sealed class OpenRouterStreamingImageGenerationProviderTests
     [InlineData(GenerationImageContentTypes.Webp)]
     public async Task CreateStreamAsync_WithImageApiMediaType_PreservesDeclaredFormatAndPrice(string contentType)
     {
-        StreamingGenerationProviderContext context = OpenRouterGenerationContextTestFactory.Create(
+        StreamingGenerationProviderContext context = GenerationProviderContextTestFactory.Create(
             ApiModelMetadataTestCatalog.OpenRouterNanoBanana21ModelId,
             "4K");
         string responseJson = JsonSerializer.Serialize(new
@@ -62,7 +62,7 @@ public sealed class OpenRouterStreamingImageGenerationProviderTests
     [InlineData("openrouter-nano-banana-2-1")]
     public async Task CreateStreamAsync_WithMultipleImages_ReportsOneAtlasAndPreservesImagesAndPrice(string modelId)
     {
-        StreamingGenerationProviderContext context = OpenRouterGenerationContextTestFactory.Create(modelId);
+        StreamingGenerationProviderContext context = GenerationProviderContextTestFactory.Create(modelId);
         string responseJson = string.Equals(modelId, "openrouter-nano-banana-2-1", StringComparison.Ordinal)
             ? """{"data":[{"b64_json":"AQIDBA==","media_type":"image/jpeg"},{"b64_json":"BQYHCA==","media_type":"image/webp"}],"usage":{"cost":0.0123}}"""
             : """{"choices":[{"message":{"images":[{"image_url":{"url":"data:image/jpeg;base64,AQIDBA=="}},{"image_url":{"url":"data:image/webp;base64,BQYHCA=="}}]}}],"usage":{"cost":0.0123}}""";
@@ -86,7 +86,7 @@ public sealed class OpenRouterStreamingImageGenerationProviderTests
     [Fact]
     public async Task CreateStreamAsync_WithNanoBanana21FourK_UsesImageApiAndPreservesResponse()
     {
-        StreamingGenerationProviderContext context = OpenRouterGenerationContextTestFactory.Create(
+        StreamingGenerationProviderContext context = GenerationProviderContextTestFactory.Create(
             ApiModelMetadataTestCatalog.OpenRouterNanoBanana21ModelId,
             "4K",
             "16:9");
@@ -120,7 +120,7 @@ public sealed class OpenRouterStreamingImageGenerationProviderTests
         string modelId,
         string expectedPath)
     {
-        StreamingGenerationProviderContext context = OpenRouterGenerationContextTestFactory.Create(modelId);
+        StreamingGenerationProviderContext context = GenerationProviderContextTestFactory.Create(modelId);
         using ProviderTestContext testContext = new();
 
         await using IProviderGenerationStream stream = await testContext.Provider.CreateStreamAsync(

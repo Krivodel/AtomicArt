@@ -86,7 +86,7 @@ public sealed class SkiaAttachedImageCodec : IAttachedImageCodec
         return SkiaAttachedImageDecoder.Resize(sourceBitmap, targetSize);
     }
 
-    private static byte[]? EncodePng(
+    internal static byte[]? EncodePng(
         SKBitmap bitmap,
         SKPngEncoderOptions options,
         CancellationToken ct)

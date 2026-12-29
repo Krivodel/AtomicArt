@@ -238,8 +238,10 @@ public sealed class ImageGenerationApiClient
                 metadata.Retryable);
         }
 
-        if (metadata.ResultCount != 1
-            || metadata.ContentTypes.Count != 1
+        int expectedCount = providerId == GenerationProviderIds.OpenAI ? images.Count : 1;
+
+        if (metadata.ResultCount != expectedCount
+            || metadata.ContentTypes.Count != expectedCount
             || !decodeResult.HasImage
             || images.Count == 0)
         {
@@ -290,10 +292,18 @@ public sealed class ImageGenerationApiClient
         Guid logicalGenerationId,
         int attemptNumber)
     {
-        List<GenerationAttachmentMetadataDto> attachmentMetadata =
-            request.AttachedImages
-                .Select(CreateAttachmentMetadata)
-                .ToList();
+        List<AttachedImageDto> attachments = [.. request.AttachedImages];
+        List<GenerationAttachmentMetadataDto> attachmentMetadata = attachments
+            .Select((attachment, index) => CreateAttachmentMetadata(attachment, index, request.EditLayer?.Kind))
+            .ToList();
+
+        if (request.EditLayer is { } layer)
+        {
+            AttachedImageDto file = new("edit.png", GenerationImageContentTypes.Png, layer.Content);
+            attachmentMetadata.Add(CreateAttachmentMetadata(file, attachments.Count) with { EditLayer = layer.Kind });
+            attachments.Add(file);
+        }
+
         GenerationRequestMetadataDto metadata = new(
             logicalGenerationId,
             attemptNumber,
@@ -311,9 +321,9 @@ public sealed class ImageGenerationApiClient
             "application/json");
         multipart.Add(metadataContent, GenerationApiRoutes.MetadataPartName);
 
-        for (int index = 0; index < request.AttachedImages.Count; index++)
+        for (int index = 0; index < attachments.Count; index++)
         {
-            AttachedImageDto attachment = request.AttachedImages[index];
+            AttachedImageDto attachment = attachments[index];
             MemoryStream stream = new(attachment.Content, writable: false);
             StreamContent content = new(stream);
             content.Headers.ContentType =
@@ -330,17 +340,19 @@ public sealed class ImageGenerationApiClient
 
     private GenerationAttachmentMetadataDto CreateAttachmentMetadata(
         AttachedImageDto attachment,
-        int index)
+        int index,
+        GenerationEditLayerKind? editLayer = null)
     {
         AttachedImageCodecInfo? imageInfo = _attachedImageCodec.ReadInfo(attachment.Content);
+        bool useOrientedSize = index == 0 && editLayer.HasValue;
 
         return new GenerationAttachmentMetadataDto(
             index,
             attachment.FileName,
             attachment.ContentType,
             attachment.Content.LongLength,
-            imageInfo?.Width ?? 0,
-            imageInfo?.Height ?? 0);
+            (useOrientedSize ? imageInfo?.OrientedSize.Width : imageInfo?.Width) ?? 0,
+            (useOrientedSize ? imageInfo?.OrientedSize.Height : imageInfo?.Height) ?? 0);
     }
 
     private async Task<GenerationAttemptMetadataDto> ReadMetadataAsync(

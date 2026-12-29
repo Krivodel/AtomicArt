@@ -34,6 +34,26 @@ public sealed class GenerationUsagePriceCalculator
             return null;
         }
 
+        GenerationModelPricing domainPricing = GenerationModelMetadataDomainMapper.ToPricing(modelId, pricing);
+
+        if (pricing.ImageInputTokenUsdPerMillion.HasValue)
+        {
+            if (usage.InputTokensByModality is null
+                || usage.InputTokensByModality.Sum(item => (long)item.Tokens) != usage.TotalInputTokens
+                || usage.TotalCachedTokens is > 0)
+            {
+                return null;
+            }
+
+            int imageInputTokens = usage.InputTokensByModality
+                .Where(item => GenerationUsageModalityNormalizer.Normalize(item.Modality) == GenerationUsageModalityNames.Image)
+                .Sum(item => item.Tokens);
+            decimal price = domainPricing.CalculateUsagePrice(
+                usage.TotalInputTokens.Value, 0, 0, usage.TotalOutputTokens.Value, imageInputTokens);
+
+            return new GenerationPriceDto(price, pricing.CurrencyCode, GenerationPriceSources.ActualProviderUsage);
+        }
+
         OutputTokenCounts? outputTokenCounts = CalculateOutputTokenCounts(
             pricing,
             usage,
@@ -45,7 +65,6 @@ public sealed class GenerationUsagePriceCalculator
             return null;
         }
 
-        GenerationModelPricing domainPricing = GenerationModelMetadataDomainMapper.ToPricing(modelId, pricing);
         decimal amount = CalculateDomainPrice(
             domainPricing,
             usage.TotalInputTokens.Value,

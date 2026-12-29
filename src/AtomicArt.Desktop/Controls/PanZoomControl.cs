@@ -16,6 +16,11 @@ public sealed class PanZoomControl : Border
     public IRelayCommand ZoomOutCommand { get; }
     public IRelayCommand FitCommand { get; }
     public double Zoom => _zoom;
+    public bool PanWithLeftButton
+    {
+        get => GetValue(PanWithLeftButtonProperty);
+        set => SetValue(PanWithLeftButtonProperty, value);
+    }
     public Rect VisibleContentBounds => new(-_offset.X / _zoom, -_offset.Y / _zoom, Bounds.Width / _zoom, Bounds.Height / _zoom);
     public bool IsInteracting
     {
@@ -23,6 +28,8 @@ public sealed class PanZoomControl : Border
         private set => SetAndRaise(IsInteractingProperty, ref _isInteracting, value);
     }
 
+    public static readonly StyledProperty<bool> PanWithLeftButtonProperty =
+        AvaloniaProperty.Register<PanZoomControl, bool>(nameof(PanWithLeftButton), true);
     public static readonly DirectProperty<PanZoomControl, bool> IsInteractingProperty =
         AvaloniaProperty.RegisterDirect<PanZoomControl, bool>(nameof(IsInteracting), control => control.IsInteracting);
 
@@ -331,7 +338,7 @@ public sealed class PanZoomControl : Border
         PointerPointProperties properties = e.GetCurrentPoint(this).Properties;
         PointerUpdateKind? releaseKind = properties.PointerUpdateKind switch
         {
-            PointerUpdateKind.LeftButtonPressed => PointerUpdateKind.LeftButtonReleased,
+            PointerUpdateKind.LeftButtonPressed when PanWithLeftButton => PointerUpdateKind.LeftButtonReleased,
             PointerUpdateKind.MiddleButtonPressed => PointerUpdateKind.MiddleButtonReleased,
             PointerUpdateKind.RightButtonPressed => PointerUpdateKind.RightButtonReleased,
             _ => null

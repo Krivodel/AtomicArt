@@ -1,6 +1,7 @@
 using System.Text.Json;
 
 using FluentAssertions;
+using Moq;
 using Xunit;
 
 using AtomicArt.Application.Common.Models;
@@ -52,6 +53,102 @@ public sealed class StreamingGenerationRequestValidatorTests
             result.Value?.Parameters[GenerationParameterNames.Background].GetString().Should().Be(background);
             result.Value?.Parameters[GenerationParameterNames.ReferenceDetail].GetString().Should().Be(referenceDetail);
         }
+    }
+
+    [Theory]
+    [InlineData("auto", false)]
+    [InlineData("1K", true)]
+    [InlineData("2K", true)]
+    [InlineData("4K", true)]
+    [InlineData("custom", false)]
+    public async Task ValidateAsync_WithOpenAI_EnforcesResolutionPresets(string resolution, bool expected)
+    {
+        const string modelId = "gpt-image-2-6-sunburst";
+        TestContext context = CreateContext(modelId);
+        Dictionary<string, JsonElement> parameters = new(StringComparer.Ordinal)
+        {
+            [GenerationParameterNames.AspectRatio] = JsonSerializer.SerializeToElement("auto"),
+            [GenerationParameterNames.Resolution] = JsonSerializer.SerializeToElement(resolution)
+        };
+
+        Result<StreamingImageGenerationRequest> result = await context.Validator.ValidateAsync(
+            CreateMetadata(parameters, modelId), [], context.ModelDefinition, CancellationToken.None);
+
+        result.IsSuccess.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("imageCount")]
+    [InlineData("n")]
+    [InlineData("width")]
+    [InlineData("height")]
+    [InlineData("moderation")]
+    [InlineData("output_format")]
+    [InlineData("stream")]
+    [InlineData("previous_request_id")]
+    [InlineData("store")]
+    [InlineData("temperature")]
+    public async Task ValidateAsync_WithUnsupportedOpenAIParameter_RejectsRequest(string name)
+    {
+        const string modelId = "gpt-image-2-6-flare";
+        TestContext context = CreateContext(modelId);
+        Dictionary<string, JsonElement> parameters = new(StringComparer.Ordinal)
+        {
+            [GenerationParameterNames.AspectRatio] = JsonSerializer.SerializeToElement("auto"),
+            [GenerationParameterNames.Resolution] = JsonSerializer.SerializeToElement("1K"),
+            [name] = JsonSerializer.SerializeToElement("override")
+        };
+
+        Result<StreamingImageGenerationRequest> result = await context.Validator.ValidateAsync(
+            CreateMetadata(parameters, modelId), [], context.ModelDefinition, CancellationToken.None);
+
+        result.IsValidationError.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(0, GenerationEditLayerKind.Mask, false)]
+    [InlineData(1, GenerationEditLayerKind.Mask, true)]
+    [InlineData(16, GenerationEditLayerKind.Markup, true)]
+    [InlineData(17, GenerationEditLayerKind.Markup, false)]
+    [InlineData(1, (GenerationEditLayerKind)42, false)]
+    public async Task ValidateAsync_WithOpenAIEditLayer_CountsOnlySourceImages(
+        int referenceCount, GenerationEditLayerKind layer, bool expected)
+    {
+        byte[] image = GenerationImageTestData.ValidPngBytes;
+        GenerationAttachmentMetadataDto[] attachments = Enumerable.Range(0, referenceCount + 1)
+            .Select(index => new GenerationAttachmentMetadataDto(
+                index, $"{index}.png", GenerationImageContentTypes.Png, image.Length, 1, 1,
+                index == referenceCount ? layer : null)).ToArray();
+
+        Result<StreamingImageGenerationRequest> result = await ValidateEditAsync(attachments, image);
+
+        result.IsSuccess.Should().Be(expected);
+        if (expected)
+        {
+            result.Value?.Attachments.Should().HaveCount(referenceCount);
+            result.Value?.EditLayer?.Metadata.Should().Be(attachments[^1]);
+        }
+    }
+
+    [Theory]
+    [InlineData(1, 1, 2, null)]
+    [InlineData(2, 1, 4, null)]
+    [InlineData(2, 2, 6, null)]
+    [InlineData(1, 1, 4, GenerationEditLayerKind.Markup)]
+    public async Task ValidateAsync_WithInvalidEditLayer_RejectsMissingAlphaWrongDimensionsAndDuplicateLayers(
+        int referenceWidth, int layerWidth, byte pngColorType, GenerationEditLayerKind? previousLayer)
+    {
+        byte[] image = GenerationImageTestData.ValidPngBytes;
+        image[25] = pngColorType;
+        GenerationAttachmentMetadataDto source = new(0, "source.png", GenerationImageContentTypes.Png, image.Length, referenceWidth, 1);
+        GenerationAttachmentMetadataDto mask = new(1, "mask.png", GenerationImageContentTypes.Png, image.Length, layerWidth, 1, GenerationEditLayerKind.Mask);
+        GenerationAttachmentMetadataDto[] attachments = previousLayer.HasValue
+            ? [source, mask with { EditLayer = previousLayer }, mask with { Index = 2 }]
+            : [source, mask];
+
+        Result<StreamingImageGenerationRequest> result = await ValidateEditAsync(attachments, image);
+
+        result.IsSuccess.Should().BeFalse();
     }
 
     [Fact]
@@ -193,6 +290,29 @@ public sealed class StreamingGenerationRequestValidatorTests
         {
             result.ErrorCode.Should().Be(GenerationProtocolErrorCodes.InvalidParameters);
         }
+    }
+
+    private static Task<Result<StreamingImageGenerationRequest>> ValidateEditAsync(
+        GenerationAttachmentMetadataDto[] attachments, byte[] image)
+    {
+        const string modelId = "gpt-image-2-6-flare";
+        TestContext context = CreateContext(modelId);
+        Dictionary<string, JsonElement> parameters = new(StringComparer.Ordinal)
+        {
+            [GenerationParameterNames.AspectRatio] = JsonSerializer.SerializeToElement("auto"),
+            [GenerationParameterNames.Resolution] = JsonSerializer.SerializeToElement("1K")
+        };
+        GenerationRequestMetadataDto metadata = CreateMetadata(parameters, modelId) with { Attachments = attachments };
+        IGenerationAttachmentSource[] sources = attachments.Select(descriptor =>
+        {
+            Mock<IGenerationAttachmentSource> source = new();
+            source.SetupGet(item => item.Metadata).Returns(descriptor);
+            source.Setup(item => item.OpenReadAsync(It.IsAny<CancellationToken>()))
+                .Returns(() => ValueTask.FromResult<Stream>(new MemoryStream(image, writable: false)));
+            return source.Object;
+        }).ToArray();
+
+        return context.Validator.ValidateAsync(metadata, sources, context.ModelDefinition, CancellationToken.None);
     }
 
     private static TestContext CreateContext(string? modelId = null)

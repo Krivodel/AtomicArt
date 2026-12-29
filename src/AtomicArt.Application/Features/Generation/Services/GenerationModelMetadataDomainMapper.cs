@@ -47,7 +47,8 @@ internal static class GenerationModelMetadataDomainMapper
             pricing.ImageOutputTokenUsdPerMillion,
             pricing.EstimatedCharactersPerTextToken,
             pricing.InputImageTokens,
-            pricing.OutputImageTokensByResolution);
+            pricing.OutputImageTokensByResolution,
+            pricing.ImageInputTokenUsdPerMillion);
     }
 
     public static GenerationModelMetadataDto ToMetadataSnapshot(
@@ -86,7 +87,8 @@ internal static class GenerationModelMetadataDomainMapper
                 pricing.ImageOutputTokenUsdPerMillion,
                 pricing.EstimatedCharactersPerTextToken,
                 pricing.InputImageTokens,
-                pricing.OutputImageTokensByResolution),
+                pricing.OutputImageTokensByResolution,
+                pricing.ImageInputTokenUsdPerMillion),
             Thinking = thinking,
             Parameters = CreateModelParameterMetadata(metadata, constraints),
             TransportLimits = CreateTransportLimitsSnapshot(

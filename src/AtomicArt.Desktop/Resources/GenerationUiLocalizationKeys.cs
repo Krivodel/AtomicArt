@@ -45,8 +45,39 @@ public static class GenerationUiLocalizationKeys
     public static class Skill
     {
         public const string Label = "Generation.Skill.Label";
-        public const string None = "Generation.Skill.None";
+        public const string ImageGen = "Generation.Skill.ImageGen";
         public const string Unavailable = "Generation.Skill.Unavailable";
+    }
+
+    public static class CodexImage
+    {
+        public const string Label = "Generation.CodexImage.Label";
+        public const string BuiltIn = "Generation.CodexImage.BuiltIn";
+        public const string Sunburst = "Generation.CodexImage.Sunburst";
+        public const string Flare = "Generation.CodexImage.Flare";
+    }
+
+    public static class Editor
+    {
+        public const string Title = "Generation.Editor.Title";
+        public const string Mask = "Generation.Editor.Mask";
+        public const string Markup = "Generation.Editor.Markup";
+        public const string Brush = "Generation.Editor.Brush";
+        public const string Eraser = "Generation.Editor.Eraser";
+        public const string Arrow = "Generation.Editor.Arrow";
+        public const string Rectangle = "Generation.Editor.Rectangle";
+        public const string Ellipse = "Generation.Editor.Ellipse";
+        public const string Undo = "Generation.Editor.Undo";
+        public const string Redo = "Generation.Editor.Redo";
+        public const string Clear = "Generation.Editor.Clear";
+        public const string Apply = "Generation.Editor.Apply";
+        public const string Fit = "Generation.Editor.Fit";
+        public const string BrushSize = "Generation.Editor.BrushSize";
+        public const string Color = "Generation.Editor.Color";
+        public const string MaskSize = "Generation.Editor.MaskSize";
+        public const string MarkupSize = "Generation.Editor.MarkupSize";
+        public const string MarkupOpaque = "Generation.Editor.MarkupOpaque";
+        public const string Empty = "Generation.Editor.Empty";
     }
 
     public static class Quality
@@ -105,6 +136,8 @@ public static class GenerationUiLocalizationKeys
             "Generation.Errors.ModelRequestValidation";
         public const string GoogleApiKeyMissing =
             "Generation.Errors.GoogleApiKeyMissing";
+        public const string OpenAIApiKeyMissing =
+            "Generation.Errors.OpenAIApiKeyMissing";
         public const string OpenRouterApiKeyMissing =
             "Generation.Errors.OpenRouterApiKeyMissing";
         public const string ModelCatalogLoadFailed =

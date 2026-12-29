@@ -76,6 +76,27 @@
         "Label": "Температура",
         "ValueFormat": "{0:0.0}"
       },
+      "Editor": {
+        "Title": "Маска и разметка",
+        "Mask": "Маска",
+        "Markup": "Разметка",
+        "Brush": "Кисть",
+        "Eraser": "Ластик",
+        "Arrow": "Стрелка",
+        "Rectangle": "Прямоугольник",
+        "Ellipse": "Эллипс",
+        "Undo": "Отменить",
+        "Redo": "Повторить",
+        "Clear": "Очистить",
+        "Apply": "Применить",
+        "Fit": "Вписать",
+        "BrushSize": "Размер кисти",
+        "Color": "Свой цвет",
+        "MaskSize": "Маска должна занимать меньше 4 МБ. Упрости выделение.",
+        "MarkupSize": "Разметка доступна для картинок до 16 777 216 пикселей. Слой должен занимать меньше 50 МБ.",
+        "MarkupOpaque": "Оставь часть картинки без разметки.",
+        "Empty": "Слой пуст. Нарисуй область или нажми «Очистить»."
+      },
       "Background": {
         "Label": "Фон",
         "Transparent": "Прозрачный",
@@ -96,10 +117,10 @@
         "Max": "Максимальное"
       },
       "Complexity": {
-        "Label": "Сложность",
-        "Low": "Низкая",
-        "Medium": "Средняя",
-        "High": "Высокая"
+        "Label": "Уровень проработки",
+        "Low": "Низкий",
+        "Medium": "Средний",
+        "High": "Высокий"
       },
       "Errors": {
         "ApiUnavailable": "Сервер недоступен.",
@@ -124,6 +145,7 @@
         "UnsupportedAspectRatio": "Выбранная модель не поддерживает это соотношение сторон.",
         "ModelRequestValidation": "Запрос генерации не прошёл проверку.",
         "GoogleApiKeyMissing": "Укажи Google API-ключ в настройках.",
+        "OpenAIApiKeyMissing": "Укажи API-ключ OpenAI в настройках.",
         "OpenRouterApiKeyMissing": "Укажи OpenRouter API-ключ в настройках.",
         "ModelCatalogLoadFailed": "Не удалось загрузить список моделей. Проверь адрес сервера в настройках."
       },
@@ -137,9 +159,14 @@
       },
       "Skill": {
         "Label": "Скилл",
-        "None": "Нет",
         "ImageGen": "Image Gen",
-        "Unavailable": "Выбранный скилл недоступен в этой установке Codex."
+        "Unavailable": "Скилл Image Gen недоступен в этой установке Codex."
+      },
+      "CodexImage": {
+        "Label": "Генерация картинок",
+        "BuiltIn": "Codex",
+        "Sunburst": "API · Sunburst",
+        "Flare": "API · Flare"
       },
       "Thinking": {
         "Label": "Уровень размышлений",
@@ -219,6 +246,7 @@
       "Connection": {
         "Server": "Сервер",
         "Google": "Google",
+        "OpenAI": "OpenAI",
         "OpenRouter": "OpenRouter",
         "ApiKey": "API-ключ",
         "ManagementKey": "Ключ управления"
@@ -234,6 +262,9 @@
       },
       "GoogleApiKey": {
         "Label": "Google API-ключ"
+      },
+      "OpenAIApiKey": {
+        "Label": "API-ключ OpenAI"
       },
       "OpenRouterApiKey": {
         "Label": "OpenRouter API-ключ"
@@ -364,7 +395,9 @@
         "Quality": "Качество изображения.",
         "Complexity": "Уровень проработки изображения.",
         "TextModel": "Модель Codex, которая читает запрос и управляет генерацией картинок.",
-        "Skill": "Дополнительные инструкции для Codex при работе с изображениями.",
+        "CodexImage": "Генерировать картинки в Codex или через платный API OpenAI.",
+        "CodexImageSunburst": "Модель GPT Image 2.6 Sunburst.",
+        "CodexImageFlare": "Модель GPT Image 2.6 Flare.",
         "MoreOptions": "Дополнительные параметры генерации."
       },
       "Chat": {

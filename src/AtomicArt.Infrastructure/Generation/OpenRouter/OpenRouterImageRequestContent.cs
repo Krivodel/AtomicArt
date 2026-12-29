@@ -10,13 +10,6 @@ namespace AtomicArt.Infrastructure.Generation.OpenRouter;
 
 internal sealed class OpenRouterImageRequestContent : HttpContent
 {
-    private const int GptImageSizeAlignment = 16;
-    private const int GptImageMinimumEdge = 256;
-    private const int GptImageMaximumEdge = 3840;
-    private const int OneKImagePixelBudget = 1024 * 1024;
-    private const int TwoKImagePixelBudget = 2560 * 1440;
-    private const int FourKImagePixelBudget = 3840 * 2160;
-
     private readonly StreamingGenerationProviderContext _context;
     private readonly byte[] _prefix;
     private readonly IReadOnlyList<byte[]> _attachmentPrefixes;
@@ -90,9 +83,7 @@ internal sealed class OpenRouterImageRequestContent : HttpContent
         if (isGptImageModel)
         {
             builder.Append(",\"size\":");
-            string size = CreateGptImageSize(
-                context.Request.Resolution,
-                ResolveGptAspectRatio(context));
+            string size = GptImageSize.Resolve(context);
             builder.Append(JsonSerializer.Serialize(size));
         }
         else
@@ -153,93 +144,6 @@ internal sealed class OpenRouterImageRequestContent : HttpContent
 
         builder.Append(",\"input_references\":[");
         return Encoding.UTF8.GetBytes(builder.ToString());
-    }
-
-    private static string CreateGptImageSize(string resolution, string aspectRatio)
-    {
-        int pixelBudget = resolution switch
-        {
-            "1K" => OneKImagePixelBudget,
-            "2K" => TwoKImagePixelBudget,
-            "4K" => FourKImagePixelBudget,
-            _ => throw new InvalidOperationException(
-                $"Unsupported GPT Image resolution '{resolution}'.")
-        };
-
-        (int widthRatio, int heightRatio) = GenerationAspectRatios.IsAuto(aspectRatio)
-            ? (1, 1)
-            : ParseAspectRatio(aspectRatio);
-
-        double width = Math.Sqrt(pixelBudget * (double)widthRatio / heightRatio);
-        double height = Math.Sqrt(pixelBudget * heightRatio / (double)widthRatio);
-        double scale = Math.Min(1d, GptImageMaximumEdge / Math.Max(width, height));
-
-        return $"{RoundImageEdge(width * scale)}x{RoundImageEdge(height * scale)}";
-    }
-
-    private static string ResolveGptAspectRatio(StreamingGenerationProviderContext context)
-    {
-        if (!GenerationAspectRatios.IsAuto(context.Request.AspectRatio))
-        {
-            return context.Request.AspectRatio;
-        }
-
-        if (context.Request.Attachments.Count > 0)
-        {
-            GenerationAttachmentMetadataDto firstAttachment =
-                context.Request.Attachments[0].Metadata;
-
-            if (firstAttachment.PixelWidth <= 0 || firstAttachment.PixelHeight <= 0)
-            {
-                return GenerationAspectRatios.GptAutoFallback;
-            }
-
-            int divisor = GreatestCommonDivisor(
-                firstAttachment.PixelWidth,
-                firstAttachment.PixelHeight);
-
-            return $"{firstAttachment.PixelWidth / divisor}:"
-                   + $"{firstAttachment.PixelHeight / divisor}";
-        }
-
-        return GenerationAspectRatios.GptAutoFallback;
-    }
-
-    private static int GreatestCommonDivisor(int first, int second)
-    {
-        while (second != 0)
-        {
-            int remainder = first % second;
-            first = second;
-            second = remainder;
-        }
-
-        return first;
-    }
-
-    private static (int Width, int Height) ParseAspectRatio(string aspectRatio)
-    {
-        string[] ratioComponents = aspectRatio.Split(':', StringSplitOptions.TrimEntries);
-
-        if (ratioComponents.Length != 2
-            || !int.TryParse(ratioComponents[0], out int widthRatio)
-            || !int.TryParse(ratioComponents[1], out int heightRatio)
-            || widthRatio <= 0
-            || heightRatio <= 0)
-        {
-            throw new InvalidOperationException(
-                $"Invalid GPT Image aspect ratio '{aspectRatio}'.");
-        }
-
-        return (widthRatio, heightRatio);
-    }
-
-    private static int RoundImageEdge(double value)
-    {
-        int rounded = checked((int)Math.Round(
-            value / GptImageSizeAlignment,
-            MidpointRounding.AwayFromZero) * GptImageSizeAlignment);
-        return Math.Clamp(rounded, GptImageMinimumEdge, GptImageMaximumEdge);
     }
 
     private static byte[] CreateAttachmentPrefix(

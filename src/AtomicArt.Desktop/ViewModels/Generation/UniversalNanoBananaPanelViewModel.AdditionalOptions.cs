@@ -26,7 +26,7 @@ public sealed partial class UniversalNanoBananaPanelViewModel
             option.PropertyChanged -= OnAdditionalOptionChanged;
         }
 
-        AdditionalOptions = SelectedModel?.Parameters?
+        AdditionalOptions = ImageOptionsModel?.Parameters?
             .Where(parameter => !BuiltInParameterNames.Contains(parameter.Name)
                 && string.Equals(parameter.Type, GenerationParameterTypes.String, StringComparison.Ordinal)
                 && parameter.AllowedValues is { Count: > 0 })

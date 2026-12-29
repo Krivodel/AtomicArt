@@ -20,4 +20,5 @@ public sealed record NanoBanana2GenerationParameters(
     string? Complexity = null,
     LocalCodexTurnOptions? CodexTurnOptions = null,
     GenerationChatBatch? ChatBatch = null,
-    IReadOnlyDictionary<string, JsonElement>? AdditionalParameters = null);
+    IReadOnlyDictionary<string, JsonElement>? AdditionalParameters = null,
+    GenerationEditLayerDto? EditLayer = null);

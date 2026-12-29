@@ -9,6 +9,7 @@ public sealed record GenerationModelPricing
     public string ModelId { get; }
     public string CurrencyCode { get; }
     public decimal InputTokenUsdPerMillion { get; }
+    public decimal? ImageInputTokenUsdPerMillion { get; }
     public decimal CachedInputTokenPriceMultiplier { get; }
     public decimal TextOutputTokenUsdPerMillion { get; }
     public decimal ImageOutputTokenUsdPerMillion { get; }
@@ -25,7 +26,8 @@ public sealed record GenerationModelPricing
         decimal imageOutputTokenUsdPerMillion,
         decimal estimatedCharactersPerTextToken,
         int inputImageTokens,
-        IReadOnlyDictionary<string, int> outputImageTokensByResolution)
+        IReadOnlyDictionary<string, int> outputImageTokensByResolution,
+        decimal? imageInputTokenUsdPerMillion = null)
     {
         if (string.IsNullOrWhiteSpace(modelId))
         {
@@ -44,6 +46,9 @@ public sealed record GenerationModelPricing
         ModelId = modelId.Trim();
         CurrencyCode = currencyCode.Trim();
         InputTokenUsdPerMillion = RequirePositive(inputTokenUsdPerMillion, nameof(inputTokenUsdPerMillion));
+        ImageInputTokenUsdPerMillion = imageInputTokenUsdPerMillion is decimal imageInputPrice
+            ? RequirePositive(imageInputPrice, nameof(imageInputTokenUsdPerMillion))
+            : null;
         CachedInputTokenPriceMultiplier = RequirePriceMultiplier(
             cachedInputTokenPriceMultiplier,
             nameof(cachedInputTokenPriceMultiplier));
@@ -60,7 +65,8 @@ public sealed record GenerationModelPricing
         int inputTokens,
         int cachedInputTokens,
         int textOutputTokens,
-        int imageOutputTokens)
+        int imageOutputTokens,
+        int imageInputTokens = 0)
     {
         if (inputTokens < 0)
         {
@@ -90,7 +96,14 @@ public sealed record GenerationModelPricing
                 "The image output token count must not be negative.");
         }
 
-        int uncachedInputTokens = inputTokens - cachedInputTokens;
+        if (imageInputTokens < 0 || imageInputTokens > inputTokens - cachedInputTokens)
+        {
+            throw new DomainException(
+                GenerationErrorCodes.ModelRequestValidation,
+                "The image input token count must be between zero and the uncached input token count.");
+        }
+
+        int uncachedInputTokens = inputTokens - cachedInputTokens - imageInputTokens;
         decimal cachedInputTokenUsdPerMillion =
             InputTokenUsdPerMillion * CachedInputTokenPriceMultiplier;
 
@@ -98,6 +111,7 @@ public sealed record GenerationModelPricing
             + CalculateTokenPrice(
                 cachedInputTokens,
                 cachedInputTokenUsdPerMillion)
+            + CalculateTokenPrice(imageInputTokens, ImageInputTokenUsdPerMillion ?? InputTokenUsdPerMillion)
             + CalculateTokenPrice(textOutputTokens, TextOutputTokenUsdPerMillion)
             + CalculateTokenPrice(imageOutputTokens, ImageOutputTokenUsdPerMillion);
     }

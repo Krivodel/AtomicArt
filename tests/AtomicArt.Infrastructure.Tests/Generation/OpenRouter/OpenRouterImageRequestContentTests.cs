@@ -25,7 +25,7 @@ public sealed class OpenRouterImageRequestContentTests
     {
         byte[] attachmentBytes = [1, 2, 3, 4];
         IGenerationAttachmentSource[] attachments = [new TestAttachmentSource(attachmentBytes)];
-        StreamingGenerationProviderContext context = OpenRouterGenerationContextTestFactory.Create(
+        StreamingGenerationProviderContext context = GenerationProviderContextTestFactory.Create(
             modelId,
             resolution,
             aspectRatio,
@@ -150,7 +150,7 @@ public sealed class OpenRouterImageRequestContentTests
         string complexity,
         string? flexProviderTag)
     {
-        StreamingGenerationProviderContext context = OpenRouterGenerationContextTestFactory.Create(
+        StreamingGenerationProviderContext context = GenerationProviderContextTestFactory.Create(
             modelId,
             complexity: complexity);
         using OpenRouterImageRequestContent content = new(context, flexProviderTag);
@@ -252,7 +252,7 @@ public sealed class OpenRouterImageRequestContentTests
         string aspectRatio,
         string? quality = null)
     {
-        return OpenRouterGenerationContextTestFactory.Create(modelId, resolution, aspectRatio, quality) with
+        return GenerationProviderContextTestFactory.Create(modelId, resolution, aspectRatio, quality) with
         {
             ProviderModelId = providerModelId
         };
@@ -261,7 +261,7 @@ public sealed class OpenRouterImageRequestContentTests
     private static StreamingGenerationProviderContext CreateContext(
         params IGenerationAttachmentSource[] attachments)
     {
-        return OpenRouterGenerationContextTestFactory.Create("openrouter-gpt-image-2", attachments: attachments);
+        return GenerationProviderContextTestFactory.Create("openrouter-gpt-image-2", attachments: attachments);
     }
 
     private sealed class TestAttachmentSource : IGenerationAttachmentSource

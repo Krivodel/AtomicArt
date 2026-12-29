@@ -31,11 +31,15 @@ public sealed partial class NanoBanana2QuoteViewModel : ObservableObject, IGener
         _textFormatter = textFormatter;
     }
 
-    public void Refresh(NanoBanana2GenerationParameters parameters)
+    public void Refresh(
+        GenerationModelPricingMetadataDto pricing,
+        string prompt,
+        string resolution,
+        int generationCount,
+        int attachmentCount)
     {
-        ArgumentNullException.ThrowIfNull(parameters);
-
-        GenerationPriceDto? price = _pricePreviewEstimator.Estimate(parameters);
+        GenerationPriceDto? price = _pricePreviewEstimator.Estimate(
+            pricing, prompt, resolution, generationCount, attachmentCount);
         ApplyPricePreview(price);
     }
 

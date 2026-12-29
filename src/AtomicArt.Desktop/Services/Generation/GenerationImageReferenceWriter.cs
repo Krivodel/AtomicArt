@@ -5,15 +5,15 @@ namespace AtomicArt.Desktop.Services.Generation;
 internal static class GenerationImageReferenceWriter
 {
     internal static async Task<IReadOnlyList<GenerationReference>> SaveAsync(
-        IGenerationReferenceStore store, Guid leaseId, IReadOnlyList<StoredGenerationImage> images, CancellationToken ct)
+        IGenerationReferenceStore store, Guid leaseId, IEnumerable<string> paths, CancellationToken ct)
     {
         List<GenerationReference> references = [];
 
-        foreach (StoredGenerationImage image in images)
+        foreach (string path in paths)
         {
-            byte[] content = await File.ReadAllBytesAsync(image.Path, ct).ConfigureAwait(false);
-            AttachedImageDto attachment = new(Path.GetFileName(image.Path), GenerationImageContentTypes.Png, content);
-            references.AddRange(await store.SaveAsync(leaseId, new AttachedImageDto[] { attachment }, ct).ConfigureAwait(false));
+            byte[] content = await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false);
+            AttachedImageDto attachment = new(Path.GetFileName(path), GenerationImageContentTypes.Png, content);
+            references.AddRange(await store.SaveAsync(leaseId, [attachment], ct).ConfigureAwait(false));
         }
 
         return references;

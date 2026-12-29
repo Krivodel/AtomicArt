@@ -19,7 +19,7 @@ internal static class GenerationPanelStateSanitizer
             ThinkingLevel = state.ThinkingLevel,
             CodexTextModelId = state.CodexTextModelId,
             CodexReasoningEffort = state.CodexReasoningEffort,
-            CodexSkillId = state.CodexSkillId,
+            CodexImageModelId = state.CodexImageModelId,
             GenerationCount = state.GenerationCount,
             Prompt = state.Prompt ?? string.Empty,
             Attachments = PanelAttachmentStateSanitizer.Sanitize(state.Attachments)

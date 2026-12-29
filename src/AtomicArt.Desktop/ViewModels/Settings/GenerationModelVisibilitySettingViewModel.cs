@@ -204,7 +204,7 @@ public sealed partial class GenerationModelVisibilitySettingViewModel : SettingI
     private GenerationModelVisibilityRowViewModel CreateRow(IGrouping<string, ImageModelOption> models)
     {
         ImageModelOption? openRouter = models.FirstOrDefault(model => model.Provider == GenerationProviderIds.OpenRouter);
-        ImageModelOption? direct = models.FirstOrDefault(model => model.Provider == GenerationProviderIds.Google);
+        ImageModelOption? direct = models.FirstOrDefault(model => model.Provider is GenerationProviderIds.Google or GenerationProviderIds.OpenAI);
         return new GenerationModelVisibilityRowViewModel(
             (openRouter ?? models.First()).DisplayName,
             CreateModelOption(openRouter),

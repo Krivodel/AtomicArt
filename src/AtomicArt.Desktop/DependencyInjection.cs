@@ -146,6 +146,7 @@ public static class DependencyInjection
         services.AddViewTemplate<Dlss5SessionViewModel, Dlss5SessionView>();
         services.AddViewTemplate<IModelPanelViewModel, GenerationPanelView>();
         services.AddViewTemplate<SettingsViewModel, SettingsOverlayView>();
+        services.AddViewTemplate<ReferenceEditorViewModel, ReferenceEditorView>();
         services.AddViewTemplate<ErrorDialogViewModel, ErrorDialogOverlayView>();
         services.AddViewTemplate<DataRootSettingViewModel, DataRootSettingView>();
         services.AddViewTemplate<ApiBaseAddressSettingViewModel, ApiBaseAddressSettingView>();
@@ -372,7 +373,6 @@ public static class DependencyInjection
         services.AddSingleton<DesktopModelPanelRegistry>();
         services.AddSingleton<GenerationModelVisibilityService>();
         services.AddSingleton<LocalCodexSettings>();
-        services.AddLocalCodexSkills();
         services.AddSingleton<LocalCodexSkillReferenceTool>();
         services.AddSingleton<LocalCodexImageReader>();
         services.AddSingleton<LocalCodexAppServer>();

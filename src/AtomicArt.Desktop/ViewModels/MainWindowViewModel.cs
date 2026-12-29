@@ -32,6 +32,8 @@ public sealed partial class MainWindowViewModel :
     public GenerationChatViewModel? Chat { get; }
     public ErrorDialogViewModel ErrorDialog { get; }
     public IModelPanelViewModel ActiveGenerationPanel { get; }
+    public ReferenceEditorViewModel? ReferenceEditor =>
+        (ActiveGenerationPanel as UniversalNanoBananaPanelViewModel)?.ReferenceEditor;
     public IRelayCommand<string?>? ReplaceGenerationPromptCommand =>
         (ActiveGenerationPanel as IGenerationPromptTarget)?.ReplacePromptCommand;
     public SettingsViewModel Settings => _settings;

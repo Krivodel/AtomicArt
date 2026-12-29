@@ -10,16 +10,29 @@ public sealed class GenerationPricePreviewEstimator
     {
         ArgumentNullException.ThrowIfNull(parameters);
 
-        GenerationModelPricingMetadataDto pricing = parameters.SelectedModel.Pricing;
+        return Estimate(
+            parameters.SelectedModel.Pricing,
+            parameters.Prompt,
+            parameters.Resolution,
+            parameters.GenerationCount,
+            parameters.AttachedImages.Count);
+    }
 
-        if (parameters.GenerationCount <= 0)
+    internal GenerationPriceDto? Estimate(
+        GenerationModelPricingMetadataDto pricing,
+        string prompt,
+        string resolution,
+        int generationCount,
+        int attachmentCount)
+    {
+        if (generationCount <= 0 || pricing.ImageInputTokenUsdPerMillion.HasValue)
         {
             return null;
         }
 
-        if (string.IsNullOrWhiteSpace(parameters.Resolution)
+        if (string.IsNullOrWhiteSpace(resolution)
             || !pricing.OutputImageTokensByResolution.TryGetValue(
-                parameters.Resolution.Trim(),
+                resolution.Trim(),
                 out int outputImageTokens))
         {
             return null;
@@ -31,10 +44,10 @@ public sealed class GenerationPricePreviewEstimator
         }
 
         decimal inputTokens = EstimatePromptTokens(
-                parameters.Prompt,
+                prompt,
                 pricing.EstimatedCharactersPerTextToken)
-            + ((decimal)parameters.AttachedImages.Count * pricing.InputImageTokens);
-        decimal outputTokens = (decimal)parameters.GenerationCount * outputImageTokens;
+            + ((decimal)attachmentCount * pricing.InputImageTokens);
+        decimal outputTokens = (decimal)generationCount * outputImageTokens;
         decimal amount = CalculateTokenPrice(inputTokens, pricing.InputTokenUsdPerMillion)
             + CalculateTokenPrice(outputTokens, pricing.ImageOutputTokenUsdPerMillion);
 

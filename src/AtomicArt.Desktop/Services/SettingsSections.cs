@@ -18,6 +18,11 @@ public static class SettingsSections
         SettingsLocalizationKeys.Connection.Google,
         100,
         Connection);
+    public static SettingsSection OpenAI { get; } = new SettingsSection(
+        "openai",
+        SettingsLocalizationKeys.Connection.OpenAI,
+        105,
+        Connection);
     public static SettingsSection OpenRouter { get; } = new SettingsSection(
         "openrouter",
         SettingsLocalizationKeys.Connection.OpenRouter,

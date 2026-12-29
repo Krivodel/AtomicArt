@@ -6,6 +6,7 @@ using AtomicArt.Application.Common.Interfaces;
 using AtomicArt.Application.Features.Generation.Interfaces;
 using AtomicArt.Infrastructure.Generation;
 using AtomicArt.Infrastructure.Generation.GoogleInteractions;
+using AtomicArt.Infrastructure.Generation.OpenAI;
 using AtomicArt.Infrastructure.Generation.OpenRouter;
 
 namespace AtomicArt.Infrastructure;
@@ -50,6 +51,12 @@ public static class DependencyInjection
         services.AddSingleton<OpenRouterImageFailureClassifier>();
         services.AddScoped<IProviderStreamingImageGenerationProvider, GoogleStreamingImageGenerationProvider>();
         services.AddScoped<IProviderStreamingImageGenerationProvider, OpenRouterStreamingImageGenerationProvider>();
+        services.AddHttpClient<IProviderStreamingImageGenerationProvider, OpenAIImageGenerationProvider>(client =>
+            {
+                client.BaseAddress = new Uri("https://api.openai.com/v1/images/");
+                client.Timeout = TimeSpan.FromMinutes(15);
+            })
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
         services.AddScoped<IProviderStreamingImageGenerationProvider, FakeStreamingImageGenerationProvider>();
         services.AddScoped<IStreamingImageGenerationProvider, RoutingStreamingImageGenerationProvider>();
         services.AddSingleton<IGenerationModelCatalogJsonSource, FileGenerationModelCatalogJsonSource>();

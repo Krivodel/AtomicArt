@@ -20,6 +20,50 @@ public sealed class LocalCodexInputPreparationTests
     private static readonly DateTime TimestampUtc = new(2026, 11, 24, 12, 0, 0, DateTimeKind.Utc);
 
     [Fact]
+    public async Task CreateImageRequestAsync_WithPreviousImage_KeepsCurrentReferenceFirstAndUsesOnlyChosenHistory()
+    {
+        using TemporaryDirectory files = new(typeof(LocalCodexInputPreparationTests), nameof(CreateImageRequestAsync_WithPreviousImage_KeepsCurrentReferenceFirstAndUsesOnlyChosenHistory));
+        GenerationReferenceStore store = GenerationReferenceStoreTests.CreateStore(files.DirectoryPath);
+        ImageModelOption model = LocalCodexTestFactory.CreateCatalog().GetModels().Single(option => option.Id == "gpt-image-2-6-flare");
+        Guid owner = Guid.Parse("88888888-1111-1111-1111-111111111111");
+        AttachedImageDto first = new("one.png", GenerationImageContentTypes.Png, EncodedImageTestData.Create(3, 2, SKColors.Red));
+        AttachedImageDto second = new("two.png", GenerationImageContentTypes.Png, EncodedImageTestData.Create(4, 2, SKColors.Blue));
+        IReadOnlyList<GenerationReference> saved = await store.SaveAsync(owner, [first, second], CancellationToken.None);
+        GenerationChatHistory history = new([new GenerationChatMessage(true, "Result", TimestampUtc, saved)
+        {
+            Skill = new GenerationChatSkill("imagegen", "Instruction from a previous native turn")
+        }]);
+        ImageGenerationRequestDto request = CreateRequest() with
+        {
+            AttachedImages = [first],
+            Quality = "max",
+            Complexity = "low",
+            EditLayer = new GenerationEditLayerDto(GenerationEditLayerKind.Mask, first.Content)
+        };
+        using LocalCodexInputPreparation preparation = new(store,
+            GenerationImageFormatRegistryTestFactory.Create(), TestLocalizationTextProvider.Default);
+        await preparation.PrepareAsync(request, history, CancellationToken.None, model);
+
+        ImageGenerationRequestDto result = await preparation.CreateImageRequestAsync(
+            request, model, new LocalCodexImagePrompt("Change the sky", [2]), CancellationToken.None);
+
+        JsonSerializer.Serialize(preparation.Inputs).Should().Contain("Previous image 2").And.NotContain("previous native turn");
+        result.ModelId.Should().Be(model.Id);
+        result.Prompt.Should().Be("Change the sky");
+        result.Quality.Should().Be(request.Quality);
+        result.Complexity.Should().Be(request.Complexity);
+        result.EditLayer.Should().BeSameAs(request.EditLayer);
+        result.IncludeTemperature.Should().BeFalse();
+        result.AttachedImages.Should().HaveCount(2);
+        result.AttachedImages[0].Should().BeSameAs(first);
+        result.AttachedImages[1].Content.Should().Equal(second.Content);
+        Func<Task> nonexistent = () => preparation.CreateImageRequestAsync(
+            request, model, new LocalCodexImagePrompt("Change the sky", [3]), CancellationToken.None);
+        await nonexistent.Should().ThrowAsync<GenerationAttemptException>();
+        store.Release(owner);
+    }
+
+    [Fact]
     public async Task PrepareAsync_WithTiffHistory_PassesEachPageAsSeparatePngToCodex()
     {
         using TemporaryDirectory files = new(typeof(LocalCodexInputPreparationTests),

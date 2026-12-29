@@ -20,6 +20,8 @@ public sealed class GenerationModelVisibilitySettingDefinition : IDisplaySetting
         "openrouter-gpt-image-2",
         "openrouter-gpt-image-2-5-sunburst",
         "openrouter-gpt-image-2-5-flare",
+        "gpt-image-2-6-sunburst",
+        "gpt-image-2-6-flare",
         "openrouter-gpt-image-2-6-sunburst",
         "openrouter-gpt-image-2-6-flare"
     ];

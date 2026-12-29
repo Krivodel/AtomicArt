@@ -14,4 +14,5 @@ public sealed record StreamingImageGenerationRequest(
     double Temperature,
     string? ThinkingLevel,
     IReadOnlyDictionary<string, JsonElement> Parameters,
-    IReadOnlyList<IGenerationAttachmentSource> Attachments);
+    IReadOnlyList<IGenerationAttachmentSource> Attachments,
+    IGenerationAttachmentSource? EditLayer = null);

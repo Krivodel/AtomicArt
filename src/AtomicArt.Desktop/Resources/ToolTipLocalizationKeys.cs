@@ -16,7 +16,9 @@ public static class ToolTipLocalizationKeys
         public const string Quality = "ToolTips.Generation.Quality";
         public const string Complexity = "ToolTips.Generation.Complexity";
         public const string TextModel = "ToolTips.Generation.TextModel";
-        public const string Skill = "ToolTips.Generation.Skill";
+        public const string CodexImage = "ToolTips.Generation.CodexImage";
+        public const string CodexImageSunburst = "ToolTips.Generation.CodexImageSunburst";
+        public const string CodexImageFlare = "ToolTips.Generation.CodexImageFlare";
         public const string MoreOptions = "ToolTips.Generation.MoreOptions";
     }
 

@@ -1,9 +1,27 @@
 <UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:contracts="using:AtomicArt.Contracts.Generation"
              xmlns:controls="using:AtomicArt.Desktop.Controls.Generation"
+             xmlns:converters="using:Avalonia.Data.Converters"
              xmlns:generation="using:AtomicArt.Desktop.ViewModels.Generation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="AtomicArt.Desktop.Views.Generation.AdditionalGenerationOptionsView"
              x:DataType="generation:UniversalNanoBananaPanelViewModel">
+    <UserControl.Styles>
+        <Style Selector="controls|GenerationOptionSelector.transparency Button.generation-option-reset PathIcon">
+            <Setter Property="OpacityMask">
+                <DrawingBrush Stretch="Fill">
+                    <DrawingBrush.Drawing>
+                        <DrawingGroup>
+                            <DrawingGroup.Children>
+                                <GeometryDrawing Brush="#80FFFFFF" Geometry="M0,0 H1 V1 H0 Z M1,1 H2 V2 H1 Z" />
+                                <GeometryDrawing Brush="White" Geometry="M1,0 H2 V1 H1 Z M0,1 H1 V2 H0 Z" />
+                            </DrawingGroup.Children>
+                        </DrawingGroup>
+                    </DrawingBrush.Drawing>
+                </DrawingBrush>
+            </Setter>
+        </Style>
+    </UserControl.Styles>
     <ItemsControl ItemsSource="{Binding AdditionalOptions}">
         <ItemsControl.ItemsPanel>
             <ItemsPanelTemplate>
@@ -14,6 +32,9 @@
         <ItemsControl.ItemTemplate>
             <DataTemplate x:DataType="generation:GenerationModelParameterViewModel">
                 <controls:GenerationOptionSelector Classes="has-tooltip"
+                                                   Classes.transparency="{Binding Name,
+                                                                                  Converter={x:Static converters:ObjectConverters.Equal},
+                                                                                  ConverterParameter={x:Static contracts:GenerationParameterNames.Background}}"
                                                    ToolTip.Tip="{Binding Description}"
                                                    ResetButtonName="{Binding Label}"
                                                    ResetIcon="{Binding Name, Converter={StaticResource GenerationParameterNameToIconConverter}}"

@@ -26,6 +26,9 @@ internal sealed class GenerationOptionsLayoutController
     private static readonly Size UnconstrainedSize = new(double.PositiveInfinity, double.PositiveInfinity);
 
     private readonly Grid _parameterRow;
+    private readonly ComboBox _modelSelector;
+    private readonly Border _imageSourceHost;
+    private readonly ComboBox _imageSourceSelector;
     private readonly Grid _optionsSlot;
     private readonly ContentControl _inlineHost;
     private readonly Border _settingsButtonHost;
@@ -51,6 +54,9 @@ internal sealed class GenerationOptionsLayoutController
 
     internal GenerationOptionsLayoutController(
         Grid parameterRow,
+        ComboBox modelSelector,
+        Border imageSourceHost,
+        ComboBox imageSourceSelector,
         Grid optionsSlot,
         ContentControl inlineHost,
         Border settingsButtonHost,
@@ -62,6 +68,9 @@ internal sealed class GenerationOptionsLayoutController
         IUiFrameScheduler? frameScheduler = null)
     {
         _parameterRow = parameterRow ?? throw new ArgumentNullException(nameof(parameterRow));
+        _modelSelector = modelSelector ?? throw new ArgumentNullException(nameof(modelSelector));
+        _imageSourceHost = imageSourceHost ?? throw new ArgumentNullException(nameof(imageSourceHost));
+        _imageSourceSelector = imageSourceSelector ?? throw new ArgumentNullException(nameof(imageSourceSelector));
         _optionsSlot = optionsSlot ?? throw new ArgumentNullException(nameof(optionsSlot));
         _inlineHost = inlineHost ?? throw new ArgumentNullException(nameof(inlineHost));
         _settingsButtonHost = settingsButtonHost ?? throw new ArgumentNullException(nameof(settingsButtonHost));
@@ -202,11 +211,20 @@ internal sealed class GenerationOptionsLayoutController
 
             _optionsPanel.Measure(UnconstrainedSize);
             _inlineWidth = _optionsPanel.DesiredSize.Width;
-            double requiredWidth = _optionsSlot.Margin.Left + _optionsSlot.Margin.Right;
+            double fixedWidth = _optionsSlot.Margin.Left + _optionsSlot.Margin.Right;
+            double flexibleWidth = 0d;
+
+            if (_imageSourceHost.Child is null && _imageSourceSelector.IsVisible)
+            {
+                double sourceWidth = _imageSourceSelector.DesiredSize.Width;
+                _inlineWidth -= sourceWidth + _optionsPanel.Spacing;
+                fixedWidth += sourceWidth;
+            }
 
             foreach (Control child in _parameterRow.Children)
             {
                 if (!child.IsVisible
+                    || ReferenceEquals(child, _modelSelector)
                     || ReferenceEquals(child, _optionsSlot)
                     || child is Popup)
                 {
@@ -214,11 +232,23 @@ internal sealed class GenerationOptionsLayoutController
                 }
 
                 child.Measure(UnconstrainedSize);
-                requiredWidth += child.DesiredSize.Width;
+                fixedWidth += child.DesiredSize.Width;
+                if (_parameterRow.ColumnDefinitions[Grid.GetColumn(child)].Width.IsStar)
+                {
+                    flexibleWidth += Math.Max(0d, child.DesiredSize.Width - child.MinWidth - child.Margin.Left - child.Margin.Right);
+                }
             }
 
-            _availableWidth = Math.Max(0d, _parameterRow.Bounds.Width - requiredWidth);
+            double remainingWidth = _parameterRow.Bounds.Width - fixedWidth;
+            _modelSelector.MaxWidth = Math.Max(_modelSelector.MinWidth,
+                remainingWidth + flexibleWidth - _settingsButton.Width - _modelSelector.Margin.Left - _modelSelector.Margin.Right);
+            _modelSelector.Measure(UnconstrainedSize);
+            _availableWidth = Math.Max(_settingsButton.Width, remainingWidth - _modelSelector.DesiredSize.Width);
             showInline = _inlineWidth <= _availableWidth;
+        }
+        else
+        {
+            _modelSelector.MaxWidth = double.PositiveInfinity;
         }
 
         bool targetChanged = _showInline != showInline;
@@ -230,6 +260,8 @@ internal sealed class GenerationOptionsLayoutController
             {
                 _closePopup();
                 _flyoutPanel.Child = null;
+                _optionsPanel.Children.Remove(_imageSourceSelector);
+                _imageSourceHost.Child = _imageSourceSelector;
                 _inlineHost.Content = _optionsPanel;
             }
 
@@ -237,7 +269,7 @@ internal sealed class GenerationOptionsLayoutController
         }
         else if (targetChanged)
         {
-            foreach (ComboBox comboBox in _optionsPanel.GetLogicalDescendants().OfType<ComboBox>())
+            foreach (ComboBox comboBox in _optionsPanel.GetLogicalDescendants().OfType<ComboBox>().Append(_imageSourceSelector))
             {
                 comboBox.IsDropDownOpen = false;
             }
@@ -246,7 +278,7 @@ internal sealed class GenerationOptionsLayoutController
             _settingsButton.IsHitTestVisible = true;
             _settingsButton.Focusable = true;
 
-            if (_optionsPanel.IsKeyboardFocusWithin)
+            if (_optionsPanel.IsKeyboardFocusWithin || _imageSourceHost.IsKeyboardFocusWithin)
             {
                 _settingsButton.Focus();
             }
@@ -266,7 +298,7 @@ internal sealed class GenerationOptionsLayoutController
             _settingsButton.IsHitTestVisible = !showInline;
             _settingsButton.Focusable = !showInline;
             _inlineHost.IsHitTestVisible = false;
-            KeyboardNavigation.SetTabNavigation(_inlineHost, KeyboardNavigationMode.None);
+            SetInlineTabNavigation(KeyboardNavigationMode.None);
 
             if (showInline && _settingsButton.IsKeyboardFocusWithin)
             {
@@ -314,6 +346,7 @@ internal sealed class GenerationOptionsLayoutController
     {
         _progress = progress;
         _inlineHost.Opacity = progress;
+        _imageSourceHost.Opacity = progress;
         _settingsButtonHost.Opacity = 1d - progress;
     }
 
@@ -325,6 +358,12 @@ internal sealed class GenerationOptionsLayoutController
         if (!_showInline)
         {
             _inlineHost.Content = null;
+            if (_imageSourceHost.Child is not null)
+            {
+                _imageSourceHost.Child = null;
+                _optionsPanel.Children.Insert(0, _imageSourceSelector);
+            }
+
             _flyoutPanel.Child = _optionsPanel;
             UpdateOptionsPresentation();
         }
@@ -333,9 +372,13 @@ internal sealed class GenerationOptionsLayoutController
         _inlineHost.IsHitTestVisible = _showInline;
         _settingsButton.IsHitTestVisible = !_showInline;
         _settingsButton.Focusable = !_showInline;
-        KeyboardNavigation.SetTabNavigation(
-            _inlineHost,
-            _showInline ? KeyboardNavigationMode.Continue : KeyboardNavigationMode.None);
+        SetInlineTabNavigation(_showInline ? KeyboardNavigationMode.Continue : KeyboardNavigationMode.None);
+    }
+
+    private void SetInlineTabNavigation(KeyboardNavigationMode mode)
+    {
+        KeyboardNavigation.SetTabNavigation(_inlineHost, mode);
+        KeyboardNavigation.SetTabNavigation(_imageSourceHost, mode);
     }
 
     private void OnParameterRowSizeChanged(object? sender, SizeChangedEventArgs e)
