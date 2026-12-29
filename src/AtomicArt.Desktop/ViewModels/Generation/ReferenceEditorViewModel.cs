@@ -22,12 +22,6 @@ public sealed partial class ReferenceEditorViewModel : ObservableObject, IDispos
     public bool IsMarkup => Kind == GenerationEditLayerKind.Markup;
     public bool HasErrorMessage => !string.IsNullOrWhiteSpace(ErrorMessage);
     public bool CanEdit => Source is not null && !IsLoading;
-    public string ButtonText => _textProvider.Get(AppliedLayer?.Kind switch
-    {
-        GenerationEditLayerKind.Mask => GenerationUiLocalizationKeys.Editor.Mask,
-        GenerationEditLayerKind.Markup => GenerationUiLocalizationKeys.Editor.Markup,
-        _ => GenerationUiLocalizationKeys.Editor.Title
-    });
     public GenerationEditLayerKind Kind => (GenerationEditLayerKind)ModeIndex;
     public ReferenceEditTool Tool => (ReferenceEditTool)ToolIndex;
     public IReadOnlyList<ReferenceEditStroke> Strokes => History.Strokes;
@@ -130,11 +124,6 @@ public sealed partial class ReferenceEditorViewModel : ObservableObject, IDispos
         SetAppliedLayer(null, []);
         OnPropertyChanged(nameof(IsAvailable));
         OpenCommand.NotifyCanExecuteChanged();
-    }
-
-    internal void RefreshLocalization()
-    {
-        OnPropertyChanged(nameof(ButtonText));
     }
 
     [RelayCommand(CanExecute = nameof(CanOpen))]
@@ -285,7 +274,6 @@ public sealed partial class ReferenceEditorViewModel : ObservableObject, IDispos
         _appliedStrokes = strokes;
         OnPropertyChanged(nameof(AppliedLayer));
         OnPropertyChanged(nameof(HasLayer));
-        OnPropertyChanged(nameof(ButtonText));
     }
 
     private void RefreshHistory()

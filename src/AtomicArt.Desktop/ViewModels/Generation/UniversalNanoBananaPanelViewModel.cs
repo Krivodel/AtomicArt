@@ -377,7 +377,6 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
         ArgumentNullException.ThrowIfNull(message);
 
         Quote.RefreshLocalization();
-        ReferenceEditor.RefreshLocalization();
         OnPropertyChanged(nameof(TemperatureText));
         OnPropertyChanged(nameof(CodexImageSourceDescription));
         OnPropertyChanged(nameof(AttachmentCounterText));

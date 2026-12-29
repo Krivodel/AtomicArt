@@ -414,12 +414,9 @@ public sealed class NanoBanana2PanelLayoutTests : DesktopControlTestBase
                 resolution.SelectedItem.Should().Be(panel.SelectedResolution);
                 resolution.IsEffectivelyVisible.Should().BeTrue();
                 panel.AdditionalOptions.Select(option => option.Name).Should().Equal(GenerationParameterNames.Background);
-                Button edit = view.GetVisualDescendants().OfType<Button>()
-                    .Single(button => button.Command == panel.ReferenceEditor.OpenCommand);
-                edit.IsEffectivelyVisible.Should().BeTrue();
-                edit.IsEnabled.Should().BeTrue();
-                TextBlock caption = edit.GetVisualDescendants().OfType<TextBlock>().Single();
-                edit.Bounds.Width.Should().BeGreaterThan(caption.Bounds.Width);
+                GenerationAttachmentStripView attachments = view.GetVisualDescendants().OfType<GenerationAttachmentStripView>().Single();
+                TextBox prompt = view.FindControl<TextBox>("PromptTextBox") ?? throw new InvalidOperationException();
+                attachments.Bounds.Width.Should().Be(prompt.Bounds.Width);
             }
             finally
             {

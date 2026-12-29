@@ -307,25 +307,8 @@
                 </ComboBox>
             </Grid>
 
-            <Grid Grid.Row="1"
-                  Margin="{StaticResource GenerationPanelInnerSpacing}"
-                  ColumnDefinitions="*,Auto">
-                <views:GenerationAttachmentStripView />
-                <Button Grid.Column="1"
-                        Margin="10,0,0,0"
-                        VerticalAlignment="Center"
-                        Classes="metadata-repeat"
-                        IsVisible="{Binding ReferenceEditor.IsAvailable}"
-                        Command="{Binding ReferenceEditor.OpenCommand}">
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <PathIcon Width="15"
-                                  Height="15"
-                                  IsVisible="{Binding ReferenceEditor.HasLayer}"
-                                  Data="{StaticResource AppCheckIcon}" />
-                        <TextBlock Text="{Binding ReferenceEditor.ButtonText}" />
-                    </StackPanel>
-                </Button>
-            </Grid>
+            <views:GenerationAttachmentStripView Grid.Row="1"
+                                                 Margin="{StaticResource GenerationPanelInnerSpacing}" />
 
             <TextBox x:Name="PromptTextBox"
                      Grid.Row="2"
