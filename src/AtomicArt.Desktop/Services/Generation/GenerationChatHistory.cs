@@ -32,6 +32,19 @@ public sealed record GenerationChatHistory
         return new GenerationChatHistory(Array.AsReadOnly(Messages.Concat(turn).ToArray()), true, Guid.NewGuid());
     }
 
+    internal GenerationChatHistory EditMessage(int index, GenerationChatMessage snapshot)
+    {
+        GenerationChatMessage[] messages = Messages.ToArray();
+        messages[index] = messages[index] with
+        {
+            Text = snapshot.Text,
+            Images = Array.AsReadOnly(snapshot.Images.ToArray()),
+            Failed = snapshot.Failed
+        };
+
+        return new GenerationChatHistory(Array.AsReadOnly(messages), IncludesCardTurn, Guid.NewGuid());
+    }
+
     internal GenerationChatHistory ForCard(Guid cardId, Guid? responseId = null)
     {
         if (Messages.LastOrDefault() is not { IsAssistant: true } last)

@@ -108,6 +108,63 @@ public sealed partial class GenerationChatBranchMapViewModelTests
     }
 
     [Fact]
+    public async Task RestoreDeletedPreviewsAsync_WithAnUnrelatedDeletedRoot_ReadsOnlyOneHistoryForThatConversation()
+    {
+        GenerationItemViewModel root = CreateCard(RootId);
+        GenerationChatHistory first = CreateResponseHistory(UnrelatedId, FirstId);
+        GenerationChatHistory second = CreateResponseHistory(UnrelatedId, FirstId, SecondId);
+        GenerationItemViewModel earlier = CreateCard(FirstId, chatId: first.Id,
+            result: new GenerationChatResult("Earlier", null).WithIdentity(FirstId, UnrelatedId));
+        GenerationItemViewModel later = CreateCard(SecondId, chatId: second.Id,
+            result: new GenerationChatResult("Later", null).WithIdentity(SecondId, UnrelatedId));
+        Mock<IGenerationChatStore> chats = new(MockBehavior.Strict);
+        chats.Setup(store => store.LoadAsync(first.Id, It.IsAny<CancellationToken>())).ReturnsAsync(first);
+        chats.Setup(store => store.LoadAsync(second.Id, It.IsAny<CancellationToken>())).ReturnsAsync(second);
+        using GenerationChatBranchMapViewModel map = CreateMap();
+        map.Open(new GenerationItemViewModel[] { root, earlier, later }, root.Id, root.Id);
+
+        await map.RestoreDeletedPreviewsAsync(chats.Object, Mock.Of<IGenerationReferenceStore>(), CancellationToken.None);
+        await map.RestoreDeletedPreviewsAsync(chats.Object, Mock.Of<IGenerationReferenceStore>(), CancellationToken.None);
+
+        map.Nodes.Should().ContainSingle().Which.Id.Should().Be(RootId);
+        chats.Verify(store => store.LoadAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task RestoreDeletedPreviewsAsync_WithSiblingHistories_ScansGalleryPerBatchAndReusesLoadedHistories()
+    {
+        Guid[] ids = [RootId, FirstId, SecondId, LeafId];
+        List<GenerationItemViewModel> cards = [];
+        Mock<IGenerationChatStore> chats = new(MockBehavior.Strict);
+        foreach (Guid id in ids)
+        {
+            GenerationChatHistory history = id == RootId ? CreateResponseHistory(id) : CreateResponseHistory(RootId, id);
+            GenerationItemViewModel card = CreateResponseCard(id, id, history);
+            card.ChatHistory = null;
+            cards.Add(card);
+            chats.Setup(store => store.LoadAsync(history.Id, It.IsAny<CancellationToken>())).ReturnsAsync(history);
+        }
+
+        Mock<IReadOnlyList<GenerationItemViewModel>> gallery = new();
+        gallery.Setup(items => items.GetEnumerator()).Returns(() => cards.GetEnumerator());
+        using GenerationChatBranchMapViewModel map = CreateMap();
+        map.Open(gallery.Object, RootId, RootId);
+        gallery.Invocations.Clear();
+        IGenerationReferenceStore references = Mock.Of<IGenerationReferenceStore>();
+
+        await map.RestoreDeletedPreviewsAsync(chats.Object, references, CancellationToken.None);
+
+        map.Nodes.Select(node => node.Id).Should().BeEquivalentTo(ids);
+        gallery.Verify(items => items.GetEnumerator(), Times.AtMost(3));
+        gallery.Invocations.Clear();
+
+        await map.RestoreDeletedPreviewsAsync(chats.Object, references, CancellationToken.None);
+
+        gallery.Verify(items => items.GetEnumerator(), Times.AtMostOnce);
+        chats.Verify(store => store.LoadAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Exactly(ids.Length));
+    }
+
+    [Fact]
     public async Task RestoreDeletedPreviewsAsync_WithLegacyConversationIds_RestoresDeletedResponsesFromGeneratedImages()
     {
         GenerationChatHistory history = CreateResponseHistory(RootId, FirstId, LeafId);

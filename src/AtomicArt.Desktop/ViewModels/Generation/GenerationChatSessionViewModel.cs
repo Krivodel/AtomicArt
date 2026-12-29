@@ -42,10 +42,8 @@ internal sealed partial class GenerationChatSessionViewModel : AsyncOperationVie
     private readonly SemaphoreSlim _submissionGate = new(1, 1);
     private ConversationBatch? _repeatInFlight;
     private GalleryViewModel? _gallery;
-    private IGenerationPanelPresetTarget? _panel;
     private GenerationItemViewModel? _source;
     private Guid? _pendingSourceImage;
-    private int _sourceMessageCount;
     private bool _isSubmitting;
     private long _sessionVersion;
     private int _pendingSubmissions;
@@ -91,10 +89,9 @@ internal sealed partial class GenerationChatSessionViewModel : AsyncOperationVie
         TryDisposeSubmissionGate();
     }
 
-    internal void Connect(GalleryViewModel gallery, IGenerationPanelPresetTarget panel)
+    internal void Connect(GalleryViewModel gallery)
     {
         ArgumentNullException.ThrowIfNull(gallery);
-        ArgumentNullException.ThrowIfNull(panel);
 
         if (_gallery is not null)
         {
@@ -102,13 +99,18 @@ internal sealed partial class GenerationChatSessionViewModel : AsyncOperationVie
         }
 
         _gallery = gallery;
-        _panel = panel;
         ((INotifyCollectionChanged)gallery.Items).CollectionChanged += OnGalleryItemsChanged;
     }
 
     internal bool IsForModel(string? modelId)
     {
         return _source is not null && string.Equals(modelId, _source.ModelId, StringComparison.Ordinal);
+    }
+
+    internal bool OwnsResponse(Guid responseId)
+    {
+        return _source is not null && (GenerationChatIdentity.GetResponseId(_source) == responseId
+            || (!IsGroup && RepeatBatch?.Replies.ContainsKey(responseId) == true));
     }
 
     internal void Detach()
@@ -159,16 +161,52 @@ internal sealed partial class GenerationChatSessionViewModel : AsyncOperationVie
         }
     }
 
-    internal Task OpenSessionAsync(GenerationItemViewModel item, GenerationPanelPreset? preset, CancellationToken ct)
-    {
-        return OpenConversationAsync(item, preset, ct);
-    }
-
     internal GenerationItemViewModel? GetVariantCard(GenerationChatMessageViewModel reply)
     {
         ArgumentNullException.ThrowIfNull(reply);
 
         return reply.CanChooseVariant && VariantReplies.Contains(reply) ? FindVariantCard(reply) : null;
+    }
+
+    internal async Task OpenSessionAsync(GenerationItemViewModel item, CancellationToken ct)
+    {
+        long version = _sessionVersion;
+        bool isPending = item.IsGenerating;
+        GenerationChatHistory history = await ReadHistoryAsync(item, ct);
+        ct.ThrowIfCancellationRequested();
+
+        if (version != _sessionVersion || _gallery?.Items.Contains(item) != true)
+        {
+            return;
+        }
+
+        GenerationChatMessageViewModel[] messages = history.Messages.Select(CreateMessage).ToArray();
+        ResetConversation();
+        _source = item;
+
+        if (isPending && messages.Length > 0)
+        {
+            _pendingSourceImage = item.CorrelationId ?? item.Id;
+            messages[^1].AddPendingImage(_pendingSourceImage.GetValueOrDefault());
+
+            foreach (GenerationChatMessageViewModel message in messages)
+            {
+                message.IsTurnPending = true;
+            }
+
+            item.PropertyChanged += OnSourceChanged;
+        }
+
+        foreach (GenerationChatMessageViewModel message in messages)
+        {
+            _messages.Add(message);
+        }
+
+        UpdateDateLabels();
+
+        OnPropertyChanged(nameof(HasChat));
+        OnPropertyChanged(nameof(IsBusy));
+        CompleteSource(item);
     }
 
     private async Task SubmitCoreAsync(NanoBanana2GenerationParameters parameters,
@@ -210,6 +248,13 @@ internal sealed partial class GenerationChatSessionViewModel : AsyncOperationVie
                 user = new GenerationChatMessage(false, parameters.Prompt, DateTime.UtcNow, references);
             }
 
+            ct.ThrowIfCancellationRequested();
+
+            if (version != _sessionVersion)
+            {
+                return;
+            }
+
             GenerationChatRun[] runs = Enumerable.Range(0, parameters.GenerationCount)
                 .Select(_ => new GenerationChatRun
                 {
@@ -219,16 +264,13 @@ internal sealed partial class GenerationChatSessionViewModel : AsyncOperationVie
                 }).ToArray();
             GenerationChatBatch batch = new(history, user, runs, CreateGroup(history, user));
 
-            if (version == _sessionVersion)
+            if (previous is null)
             {
-                if (previous is null)
-                {
-                    AppendTurn(batch, version);
-                }
-                else
-                {
-                    AppendVariants(previous, batch, version);
-                }
+                AppendTurn(batch, version);
+            }
+            else
+            {
+                AppendVariants(previous, batch, version);
             }
 
             await submit(parameters with { ChatBatch = batch }, ct);
@@ -253,56 +295,6 @@ internal sealed partial class GenerationChatSessionViewModel : AsyncOperationVie
         }
     }
 
-    private async Task OpenConversationAsync(
-        GenerationItemViewModel item, GenerationPanelPreset? preset, CancellationToken ct)
-    {
-        long version = _sessionVersion;
-        bool isPending = item.IsGenerating;
-        GenerationChatHistory history = await ReadHistoryAsync(item, ct);
-        GenerationChatMessageViewModel[] messages = history.Messages.Select(CreateMessage).ToArray();
-
-        if (_gallery?.Items.Contains(item) != true || version != _sessionVersion
-            || (preset is not null && (_panel is null || !await _panel.TryApplyPresetAsync(preset, ct))))
-        {
-            return;
-        }
-
-        ct.ThrowIfCancellationRequested();
-
-        if (!_gallery.Items.Contains(item))
-        {
-            return;
-        }
-
-        ResetConversation();
-        _source = item;
-        _sourceMessageCount = messages.Length;
-
-        if (isPending && messages.Length > 0)
-        {
-            _pendingSourceImage = item.CorrelationId ?? item.Id;
-            messages[^1].AddPendingImage(_pendingSourceImage.GetValueOrDefault());
-
-            foreach (GenerationChatMessageViewModel message in messages)
-            {
-                message.IsTurnPending = true;
-            }
-
-            item.PropertyChanged += OnSourceChanged;
-        }
-
-        foreach (GenerationChatMessageViewModel message in messages)
-        {
-            _messages.Add(message);
-        }
-
-        UpdateDateLabels();
-
-        OnPropertyChanged(nameof(HasChat));
-        OnPropertyChanged(nameof(IsBusy));
-        CompleteSource(item);
-    }
-
     private void ResetConversation()
     {
         _sessionVersion++;
@@ -321,7 +313,6 @@ internal sealed partial class GenerationChatSessionViewModel : AsyncOperationVie
         }
 
         _source = null;
-        _sourceMessageCount = 0;
         _messages.Clear();
         _conversationBatches.Clear();
     }
@@ -491,9 +482,9 @@ internal sealed partial class GenerationChatSessionViewModel : AsyncOperationVie
 
         item.PropertyChanged -= OnSourceChanged;
         _pendingSourceImage = null;
-        _messages[_sourceMessageCount - 1].CompleteImage(id, item.ChatResult, item.Id);
+        _messages[^1].CompleteImage(id, item.ChatResult, GenerationChatIdentity.GetConversationId(item));
 
-        foreach (GenerationChatMessageViewModel message in _messages.Take(_sourceMessageCount))
+        foreach (GenerationChatMessageViewModel message in _messages)
         {
             message.IsTurnPending = false;
         }
@@ -506,7 +497,9 @@ internal sealed partial class GenerationChatSessionViewModel : AsyncOperationVie
     {
         if (item.ChatHistory is null && item.ChatId is Guid id)
         {
-            item.ChatHistory = await _chats.LoadAsync(id, ct);
+            GenerationChatHistory loaded = await _chats.LoadAsync(id, ct);
+            ct.ThrowIfCancellationRequested();
+            item.ChatHistory ??= loaded;
         }
 
         GenerationChatHistory? history = item.ChatHistory;
@@ -535,7 +528,7 @@ internal sealed partial class GenerationChatSessionViewModel : AsyncOperationVie
 
             if (image is not null && _gallery?.Items.Contains(item) == true)
             {
-                await WriteHistoriesAsync(new (GenerationItemViewModel Card, GenerationChatHistory History)[] { (item, imported) }, ct);
+                await WriteHistoryAsync([item], imported, ct);
             }
 
             return imported;
@@ -556,74 +549,40 @@ internal sealed partial class GenerationChatSessionViewModel : AsyncOperationVie
     {
         int index = _messages.IndexOf(message);
 
-        if (index < 0 || _source is null)
+        if (index < 0 || _source is null || _gallery is null)
         {
             return;
         }
 
-        if (index < _sourceMessageCount)
-        {
-            GenerationChatMessage[] messages = _messages.Take(_sourceMessageCount).Select(item => item.Snapshot()).ToArray();
-            messages[index] = snapshot;
-            GenerationChatHistory edited = new(messages, includesCardTurn: true);
-            Guid? responseId = messages[^1].ResponseId;
-            await WriteHistoriesAsync((_gallery?.Items ?? Enumerable.Empty<GenerationItemViewModel>())
-                .Where(card => GenerationChatIdentity.GetResponseId(card) == responseId)
-                .Select(card => (card, edited)).ToArray(), ct);
+        GenerationChatHistory history = _source.BuildChatHistory(_source.ChatResult?.Image);
 
-            return;
+        if (index >= history.Messages.Count)
+        {
+            throw new InvalidOperationException("The selected message is outside the saved conversation.");
         }
 
-        ConversationBatch batch = _conversationBatches.Single(candidate =>
-                    object.ReferenceEquals(candidate.User, message) || candidate.Replies.ContainsValue(message));
-
-        if (_gallery is null)
-        {
-            return;
-        }
-
-        List<(GenerationItemViewModel, GenerationChatHistory)> updates = [];
-        HashSet<Guid> runIds = batch.Generation.Runs
-            .Where(run => !snapshot.IsAssistant || run.Id == message.ResponseId).Select(run => run.Id).ToHashSet();
-
-        foreach (GenerationItemViewModel item in _gallery.Items.Where(card =>
-            runIds.Contains(GenerationChatIdentity.GetResponseId(card))).ToArray())
-        {
-            if (item.IsGenerating)
-            {
-                continue;
-            }
-
-            GenerationChatHistory current = item.BuildChatHistory(item.ChatResult?.Image);
-            GenerationChatMessage[] messages = current.Messages.ToArray();
-            messages[snapshot.IsAssistant ? ^1 : ^2] = snapshot.IsAssistant
-                ? snapshot with
-                {
-                    SourceCardId = GenerationChatIdentity.GetConversationId(item),
-                    ResponseId = snapshot.ResponseId ?? GenerationChatIdentity.GetResponseId(item)
-                }
-                : snapshot;
-            updates.Add((item, new GenerationChatHistory(messages, includesCardTurn: true)));
-        }
-
-        await WriteHistoriesAsync(updates, ct);
+        Guid responseId = GenerationChatIdentity.GetResponseId(_source);
+        GenerationItemViewModel[] cards = _gallery.Items
+            .Where(card => GenerationChatIdentity.GetResponseId(card) == responseId).ToArray();
+        await WriteHistoryAsync(cards, history.EditMessage(index, snapshot), ct);
     }
 
-    private async Task WriteHistoriesAsync(
-        IReadOnlyList<(GenerationItemViewModel Card, GenerationChatHistory History)> updates, CancellationToken ct)
+    private async Task WriteHistoryAsync(
+        IReadOnlyList<GenerationItemViewModel> cards, GenerationChatHistory history, CancellationToken ct)
     {
-        if (_gallery is null || updates.Count == 0)
+        if (_gallery is null || cards.Count == 0)
         {
             return;
         }
 
-        (GenerationChatHistory? History, string Prompt, string? Reply)[] previous = updates
-            .Select(update => (update.Card.ChatHistory, update.Card.Prompt, update.Card.TextReplyPreview)).ToArray();
+        (GenerationChatHistory? History, string Prompt, string? Reply)[] previous = cards
+            .Select(card => (card.ChatHistory, card.Prompt, card.TextReplyPreview)).ToArray();
+        string? prompt = history.Messages.LastOrDefault(message => !message.IsAssistant)?.Text;
 
-        foreach ((GenerationItemViewModel card, GenerationChatHistory history) in updates)
+        foreach (GenerationItemViewModel card in cards)
         {
             card.ChatHistory = history;
-            card.Prompt = history.Messages.LastOrDefault(message => !message.IsAssistant)?.Text ?? card.Prompt;
+            card.Prompt = prompt ?? card.Prompt;
 
             if (history.Messages.LastOrDefault() is { IsAssistant: true } reply)
             {
@@ -637,16 +596,18 @@ internal sealed partial class GenerationChatSessionViewModel : AsyncOperationVie
         }
         catch (Exception)
         {
-            for (int index = 0; index < updates.Count; index++)
+            for (int index = 0; index < cards.Count; index++)
             {
-                if (object.ReferenceEquals(updates[index].Card.ChatHistory, updates[index].History))
+                GenerationItemViewModel card = cards[index];
+
+                if (object.ReferenceEquals(card.ChatHistory, history))
                 {
-                    updates[index].Card.ChatHistory = previous[index].History;
-                    updates[index].Card.Prompt = previous[index].Prompt;
+                    card.ChatHistory = previous[index].History;
+                    card.Prompt = previous[index].Prompt;
 
                     if (previous[index].Reply is { } text)
                     {
-                        updates[index].Card.UpdateTextReply(text);
+                        card.UpdateTextReply(text);
                     }
                 }
             }
@@ -689,12 +650,17 @@ internal sealed partial class GenerationChatSessionViewModel : AsyncOperationVie
         }
         else if (_source is not null && _gallery?.Items.Contains(_source) == false)
         {
+            GenerationItemViewModel removed = _source;
             _source = _gallery.Items.FirstOrDefault(card => GenerationChatIdentity.GetResponseId(card)
-                == GenerationChatIdentity.GetResponseId(_source));
+                == GenerationChatIdentity.GetResponseId(removed));
 
             if (_source is null)
             {
                 Detach();
+            }
+            else if (_source.ChatId == removed.ChatId)
+            {
+                _source.ChatHistory ??= removed.ChatHistory;
             }
         }
         else if (VariantReplies.Any())

@@ -77,20 +77,28 @@ public sealed partial class GenerationChatViewModelTests
                 GenerationReferencePreviewControl preview = list.GetVisualDescendants().OfType<GenerationReferencePreviewControl>().First();
                 GenerationAttachmentStripView strip = row.GetVisualDescendants().OfType<GenerationAttachmentStripView>().Single();
                 Point origin = preview.TranslatePoint(default, strip) ?? throw new InvalidOperationException();
+                List<double> positions = [];
 
-                model.EditCommand.Execute(null);
-                window.UpdateLayout();
-                (preview.TranslatePoint(default, strip) ?? throw new InvalidOperationException()).X.Should().BeApproximately(origin.X, 1d);
-                List<double> positions = new List<double>();
-
-                for (int frame = 0; frame < 24; frame++)
+                void RecordPosition(object? sender, EventArgs args)
                 {
-                    await Task.Delay(16);
-                    window.CaptureRenderedFrame()?.Dispose();
                     positions.Add((preview.TranslatePoint(default, strip) ?? throw new InvalidOperationException()).X);
                 }
 
-                double end = positions[^1];
+                strip.LayoutUpdated += RecordPosition;
+
+                try
+                {
+                    model.EditCommand.Execute(null);
+                    window.UpdateLayout();
+                    (preview.TranslatePoint(default, strip) ?? throw new InvalidOperationException()).X.Should().BeApproximately(origin.X, 1d);
+                    await WaitForFramesAsync(window, () => row.EditorProgress == 1d);
+                }
+                finally
+                {
+                    strip.LayoutUpdated -= RecordPosition;
+                }
+
+                double end = (preview.TranslatePoint(default, strip) ?? throw new InvalidOperationException()).X;
                 positions.Should().Contain(position => position > Math.Min(origin.X, end) + 1d && position < Math.Max(origin.X, end) - 1d);
                 object bitmap = preview.Source ?? throw new InvalidOperationException();
                 model.RemoveReferenceCommand.Execute(model.AttachedImages[0]);

@@ -346,7 +346,7 @@ public sealed partial class GalleryStateServiceTests
         }
     }
 
-    private static GalleryStateService CreateService(
+    internal static GalleryStateService CreateService(
         IAppStateStore stateStore,
         ITrustedImageFileService trustedImageFileService,
         AtomicArtDataPathProvider? pathProvider = null,
@@ -424,7 +424,7 @@ public sealed partial class GalleryStateServiceTests
         return state.Items[0];
     }
 
-    private static IAppStateStore CreateRealStore(AtomicArtDataPathProvider pathProvider)
+    internal static IAppStateStore CreateRealStore(AtomicArtDataPathProvider pathProvider)
     {
         return new AppStateStore(
             pathProvider,

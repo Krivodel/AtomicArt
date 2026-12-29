@@ -786,6 +786,7 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
             long? conversationVersion = chat?.ConversationVersion;
             bool addingVariants = RequiresChatBranchSelection;
             NanoBanana2GenerationParameters parameters = CreateGenerationParameters();
+            GenerationChatViewModel.Submission? submission = chat?.CaptureSubmission(parameters);
             await SavePanelStateAsync(nameof(GenerateAsync), ct);
             ImageModelOption selectedModel = parameters.SelectedModel;
             ProviderCredentialResolution credentialResolution = await _providerCredentialResolver
@@ -799,18 +800,18 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
 
             string providerCredential = credentialResolution.Credential ?? string.Empty;
 
-            if (addingVariants && (!ReferenceEquals(Chat, chat) || chat?.ConversationVersion != conversationVersion
-                || !RequiresChatBranchSelection))
+            if (addingVariants && submission?.Session.CanAddVariants != true)
             {
                 return;
             }
 
-            if (chat is { IsExpanded: true } && chat.IsForModel(selectedModel.Id))
+            if (chat is not null && submission is not null)
             {
-                await chat.SubmitAsync(parameters,
+                await chat.SubmitAsync(submission,
                     (chatParameters, token) => _generationRunner.RunAsync(chatParameters, providerCredential, token), ct);
 
-                if (!addingVariants && chat.ConversationVersion == conversationVersion && !RequiresChatBranchSelection
+                if (!addingVariants && ReferenceEquals(Chat, chat) && chat.IsExpanded
+                    && chat.ConversationVersion == conversationVersion && !RequiresChatBranchSelection
                     && string.Equals(Prompt, parameters.Prompt, StringComparison.Ordinal))
                 {
                     Prompt = string.Empty;
@@ -818,7 +819,11 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
             }
             else
             {
-                Chat?.Detach();
+                if (ReferenceEquals(Chat, chat) && chat is { IsExpanded: false } && chat.ConversationVersion == conversationVersion)
+                {
+                    chat.Detach();
+                }
+
                 await _generationRunner.RunAsync(parameters, providerCredential, ct);
             }
         }

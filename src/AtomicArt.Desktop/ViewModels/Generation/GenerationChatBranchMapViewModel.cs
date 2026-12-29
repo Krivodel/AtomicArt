@@ -261,6 +261,11 @@ public sealed partial class GenerationChatBranchMapViewModel : ObservableObject,
 
         if (_selectChat.ExecutionTask is { IsCompleted: false } pending)
         {
+            if (!object.ReferenceEquals(_selectingCard, node?.Card))
+            {
+                _selectChat.Cancel();
+            }
+
             await pending;
         }
 
@@ -319,6 +324,7 @@ public sealed partial class GenerationChatBranchMapViewModel : ObservableObject,
 
         if (SelectCommand.ExecutionTask is { IsCompleted: false } selecting)
         {
+            _selectChat.Cancel();
             await selecting;
         }
 

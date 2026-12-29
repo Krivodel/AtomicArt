@@ -925,6 +925,12 @@ public sealed partial class GenerationChatViewModelTests : DesktopControlTestBas
         throw new TimeoutException("The expected chat frame was not rendered.");
     }
 
+    private static GenerationChatViewModel.Submission CaptureSubmission(
+        GenerationChatViewModel chat, NanoBanana2GenerationParameters parameters)
+    {
+        return Assert.IsType<GenerationChatViewModel.Submission>(chat.CaptureSubmission(parameters));
+    }
+
     private static async Task<GenerationChatBatch> SubmitParallelAsync(GenerationChatViewModel chat,
         NanoBanana2GenerationParameters? parameters = null, Action<NanoBanana2GenerationParameters>? capture = null)
     {
@@ -933,7 +939,7 @@ public sealed partial class GenerationChatViewModelTests : DesktopControlTestBas
             model, model.DisplayName, "Change the background", GenerationAspectRatios.Auto,
             model.Resolutions[0], 0d, 2, Array.Empty<AttachedImageDto>());
         GenerationChatBatch? batch = null;
-        await chat.SubmitAsync(parameters, (submitted, _) =>
+        await chat.SubmitAsync(CaptureSubmission(chat, parameters), (submitted, _) =>
         {
             batch = submitted.ChatBatch;
             capture?.Invoke(submitted);
@@ -995,7 +1001,7 @@ public sealed partial class GenerationChatViewModelTests : DesktopControlTestBas
             GenerationItemStatusDescriptorRegistryTestFactory.Create(), TestApiConfiguration.CreateGalleryOrderTimestampPolicy(),
             TestLocalizationTextProvider.Default);
 
-        public ChatContext(IGalleryStateService? galleryStateService = null)
+        public ChatContext(IGalleryStateService? galleryStateService = null, IGenerationChatStore? chats = null)
         {
             _gallery = GalleryViewModelTestFactory.CreateViewModel(galleryItemsController: _items,
                 galleryStateService: galleryStateService, imageViewerService: ImageViewer.Object);
@@ -1030,7 +1036,7 @@ public sealed partial class GenerationChatViewModelTests : DesktopControlTestBas
             Chat = new GenerationChatViewModel(
                 media, _references.Object, new NanoBanana2PanelTextFormatter(TestLocalizationTextProvider.Default),
                 new RecordingTextClipboardService(), new TestViewModelErrorHandler(), new RecordingDialogService(),
-                TextSizes.Object, Chats.Object,
+                TextSizes.Object, chats ?? Chats.Object,
                 new GenerationChatDateFormatter(TestLocalizationTextProvider.Default, _localization, Clock.Object),
                 GalleryOperations.Object);
             Chat.Connect(_gallery, Panel.Object);
@@ -1077,10 +1083,14 @@ public sealed partial class GenerationChatViewModelTests : DesktopControlTestBas
 
         public GenerationChatResult AddResultCard(GenerationChatBatch batch, string text, int index = 0, bool textOnly = false)
         {
+            return CompletePendingCard(AddPendingCard(batch, index), batch.Runs[index], text, textOnly);
+        }
+
+        public GenerationChatResult CompletePendingCard(GenerationItemViewModel card, GenerationChatRun run, string text, bool textOnly = false)
+        {
             GenerationChatResult result = textOnly ? new GenerationChatResult(text, null) { IsTextReply = true } : CreateResult(text);
-            result = result with { ResponseId = batch.Runs[index].Id, ConversationId = batch.Runs[index].ConversationId ?? batch.Runs[index].Id };
-            GenerationItemViewModel card = AddPendingCard(batch, index);
-            GenerationItemDto item = new(batch.Runs[index].Id, card.ModelId, card.ModelDisplayName, card.Prompt,
+            result = result with { ResponseId = run.Id, ConversationId = run.ConversationId ?? run.Id };
+            GenerationItemDto item = new(run.Id, card.ModelId, card.ModelDisplayName, card.Prompt,
                 card.AspectRatio, card.Resolution, card.CreatedAtUtc, GenerationItemStatus.Generated, null);
             card.UpdateFromResult(item, null, null, result);
 

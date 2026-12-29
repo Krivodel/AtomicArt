@@ -133,39 +133,55 @@ public sealed partial class GenerationChatViewModel : AsyncOperationViewModel, I
     [RelayCommand]
     internal void Collapse()
     {
+        _openVersion++;
         BranchMap.Close();
         IsExpanded = false;
     }
 
     internal void Detach()
     {
-        BranchMap.Close();
-        _openVersion++;
+        Collapse();
         Activate(null);
-        IsExpanded = false;
+    }
+
+    internal Submission? CaptureSubmission(NanoBanana2GenerationParameters parameters)
+    {
+        if (!IsExpanded || _active is not { } session || !session.IsForModel(parameters.SelectedModel.Id))
+        {
+            return null;
+        }
+
+        Guid? branchSourceId = !session.IsGroup && (parameters.GenerationCount > 1 || BranchMap.IsComposerOpen)
+            && session.Source is { } source ? GenerationChatIdentity.GetResponseId(source) : null;
+
+        return new Submission(session, branchSourceId, parameters);
     }
 
     internal async Task SubmitAsync(
-        NanoBanana2GenerationParameters parameters,
+        Submission submission,
         Func<NanoBanana2GenerationParameters, CancellationToken, Task> submit,
         CancellationToken ct)
     {
-        if (_active is not { } session || _gallery is null || _panel is null)
+        GenerationChatSessionViewModel session = submission.Session;
+
+        if (_isDisposed || !session.HasChat || _gallery is null)
         {
             return;
         }
 
-        GenerationChatSessionViewModel? original = null;
-
-        if (!session.IsGroup && (parameters.GenerationCount > 1 || BranchMap.IsComposerOpen) && session.Source is { } source)
+        if (submission.BranchSourceId is Guid responseId)
         {
-            original = session;
+            if (FindResponseCard(responseId) is not { } source)
+            {
+                return;
+            }
+
             session = _createSession();
-            session.Connect(_gallery, _panel);
+            session.Connect(_gallery);
 
             try
             {
-                await session.OpenSessionAsync(source, null, ct);
+                await session.OpenSessionAsync(source, ct);
 
                 if (_isDisposed || !session.HasChat)
                 {
@@ -177,7 +193,7 @@ public sealed partial class GenerationChatViewModel : AsyncOperationViewModel, I
                 session.PropertyChanged += OnGroupChanged;
                 _groups.Add(session.GroupId.GetValueOrDefault(), session);
 
-                if (object.ReferenceEquals(_active, original))
+                if (object.ReferenceEquals(_active, submission.Session))
                 {
                     Activate(session);
                 }
@@ -191,7 +207,7 @@ public sealed partial class GenerationChatViewModel : AsyncOperationViewModel, I
 
         try
         {
-            await session.SubmitAsync(parameters, submit, ct);
+            await session.SubmitAsync(submission.Parameters, submit, ct);
         }
         catch (Exception)
         {
@@ -201,7 +217,7 @@ public sealed partial class GenerationChatViewModel : AsyncOperationViewModel, I
 
                 if (object.ReferenceEquals(_active, session))
                 {
-                    Activate(original?.HasChat == true ? original : null);
+                    Activate(submission.BranchSourceId is not null && submission.Session.HasChat ? submission.Session : null);
                 }
 
                 session.PropertyChanged -= OnGroupChanged;
@@ -334,6 +350,12 @@ public sealed partial class GenerationChatViewModel : AsyncOperationViewModel, I
         return !IsLoading && reply is { CanChooseVariant: true } && _active?.GetVariantCard(reply) is not null;
     }
 
+    private GenerationItemViewModel? FindResponseCard(Guid responseId)
+    {
+        return _gallery?.Items.Where(card => GenerationChatIdentity.GetResponseId(card) == responseId)
+            .MaxBy(card => card.CreatedAtUtc);
+    }
+
     private async Task OpenSessionAsync(GenerationItemViewModel item, GenerationPanelPreset? preset,
         GenerationChatNavigationMode navigation, CancellationToken ct)
     {
@@ -345,22 +367,20 @@ public sealed partial class GenerationChatViewModel : AsyncOperationViewModel, I
         }
 
         Guid responseId = GenerationChatIdentity.GetResponseId(item);
-        item = _gallery.Items.Where(card => GenerationChatIdentity.GetResponseId(card) == responseId)
-            .OrderByDescending(card => card.CreatedAtUtc).First();
+        item = FindResponseCard(responseId) ?? item;
 
-        GenerationChatSessionViewModel? session = _sessions.FirstOrDefault(candidate => candidate.Source is { } source
-            && GenerationChatIdentity.GetResponseId(source) == responseId);
+        GenerationChatSessionViewModel? session = _sessions.FirstOrDefault(candidate => candidate.OwnsResponse(responseId));
 
         if (session is null)
         {
             session = _createSession();
-            session.Connect(_gallery, _panel);
+            session.Connect(_gallery);
 
             try
             {
-                await session.OpenSessionAsync(item, preset, ct);
+                await session.OpenSessionAsync(item, ct);
 
-                if (_isDisposed || !session.HasChat)
+                if (_isDisposed || version != _openVersion || !session.HasChat)
                 {
                     session.Dispose();
                     return;
@@ -374,7 +394,8 @@ public sealed partial class GenerationChatViewModel : AsyncOperationViewModel, I
                 throw;
             }
         }
-        else if (preset is not null && !await _panel.TryApplyPresetAsync(preset, ct))
+
+        if (preset is not null && !await _panel.TryApplyPresetAsync(preset, ct))
         {
             return;
         }
@@ -418,11 +439,6 @@ public sealed partial class GenerationChatViewModel : AsyncOperationViewModel, I
         if (_active is { } previous)
         {
             previous.PropertyChanged -= OnSessionChanged;
-
-            foreach (GenerationChatMessageViewModel message in previous.Messages)
-            {
-                message.CancelCommand.Execute(null);
-            }
         }
 
         _active = session;
@@ -458,13 +474,13 @@ public sealed partial class GenerationChatViewModel : AsyncOperationViewModel, I
     {
         if (HasChat)
         {
-            if (BranchMap.IsOpen)
+            if (BranchMap.IsOpen || !IsExpanded)
             {
                 Expand();
             }
             else
             {
-                IsExpanded = !IsExpanded;
+                Collapse();
             }
         }
     }
@@ -586,4 +602,9 @@ public sealed partial class GenerationChatViewModel : AsyncOperationViewModel, I
             _ = RestoreBranchPreviewsAsync(CancellationToken.None);
         }
     }
+
+    internal sealed record Submission(
+        GenerationChatSessionViewModel Session,
+        Guid? BranchSourceId,
+        NanoBanana2GenerationParameters Parameters);
 }

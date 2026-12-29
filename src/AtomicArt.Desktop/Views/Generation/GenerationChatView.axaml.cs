@@ -1,5 +1,6 @@
 using System.Collections.Specialized;
 using System.ComponentModel;
+using System.Runtime.CompilerServices;
 
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -43,11 +44,13 @@ public partial class GenerationChatView : UserControl
     private const int DimensionReadBatchSize = 8;
 
     private readonly CollectionChangedSubscription _messagesSubscription;
+    private readonly ConditionalWeakTable<IReadOnlyList<GenerationChatMessageViewModel>, ReadingPosition> _positions = new();
     private GenerationChatViewModel? _chat;
     private AvaloniaUiFrameScheduler? _frames;
     private UiAnimationScheduler? _animation;
     private ScrollViewer? _scrollViewer;
     private bool _isPresented;
+    private bool _positionReady;
     private bool _arrivalQueued;
     private int _arrivalVersion;
     private int _presentationVersion;
@@ -117,6 +120,8 @@ public partial class GenerationChatView : UserControl
             _messagesSubscription.ReplaceSource(chat.Messages);
             chat.PropertyChanging += OnChatChanging;
             chat.PropertyChanged += OnChatChanged;
+            chat.BranchMap.PropertyChanging += OnChatChanging;
+            chat.BranchMap.PropertyChanged += OnChatChanged;
             UpdatePresentation();
         }
     }
@@ -125,9 +130,12 @@ public partial class GenerationChatView : UserControl
     {
         if (_chat is { } chat)
         {
+            RememberPosition();
             _messagesSubscription.Clear();
             chat.PropertyChanging -= OnChatChanging;
             chat.PropertyChanged -= OnChatChanged;
+            chat.BranchMap.PropertyChanging -= OnChatChanging;
+            chat.BranchMap.PropertyChanged -= OnChatChanged;
             _chat = null;
         }
 
@@ -137,6 +145,7 @@ public partial class GenerationChatView : UserControl
     private void UpdatePresentation()
     {
         int version = ++_presentationVersion;
+        _positionReady = false;
         CancelArrivalScroll();
 
         if (_chat?.IsExpanded != true)
@@ -156,7 +165,10 @@ public partial class GenerationChatView : UserControl
             return;
         }
 
-        Dispatcher.UIThread.Post(() => _ = TryPreparePresentationAsync(version), DispatcherPriority.Loaded);
+        if (!_chat.BranchMap.IsOpen)
+        {
+            Dispatcher.UIThread.Post(() => _ = TryPreparePresentationAsync(version), DispatcherPriority.Loaded);
+        }
     }
 
     private async Task TryPreparePresentationAsync(int version)
@@ -191,7 +203,7 @@ public partial class GenerationChatView : UserControl
             return;
         }
 
-        scroll.ScrollToEnd();
+        RestorePosition(scroll);
         scroll.UpdateLayout();
         await Dispatcher.Yield(DispatcherPriority.Loaded);
 
@@ -209,7 +221,7 @@ public partial class GenerationChatView : UserControl
         }
 
         scroll.UpdateLayout();
-        scroll.ScrollToEnd();
+        RestorePosition(scroll);
         topLevel.RequestAnimationFrame(_ => Present(version, topLevel, scroll));
     }
 
@@ -259,6 +271,7 @@ public partial class GenerationChatView : UserControl
             return;
         }
 
+        _positionReady = true;
         SetAndRaise(IsPresentedProperty, ref _isPresented, true);
         scroll.IsHitTestVisible = true;
 
@@ -301,10 +314,55 @@ public partial class GenerationChatView : UserControl
         }
     }
 
+    private void RememberPosition()
+    {
+        if (!_positionReady || _chat is null || _scrollViewer is not { } scroll)
+        {
+            return;
+        }
+
+        _positions.Remove(_chat.Messages);
+
+        if (scroll.ScrollBarMaximum.Y - scroll.Offset.Y <= 1d)
+        {
+            return;
+        }
+
+        Control? anchor = scroll.CurrentAnchor;
+        GenerationChatMessageViewModel? message = anchor?.DataContext as GenerationChatMessageViewModel;
+        double top = anchor?.TranslatePoint(default, scroll)?.Y ?? 0d;
+        _positions.Add(_chat.Messages, new ReadingPosition(message, top, scroll.Offset.Y));
+    }
+
+    private void RestorePosition(ScrollViewer scroll)
+    {
+        if (_chat is null || !_positions.TryGetValue(_chat.Messages, out ReadingPosition? position))
+        {
+            scroll.ScrollToEnd();
+            return;
+        }
+
+        double offset = position.Offset;
+
+        if (position.Message is { } message && ChatItems.ContainerFromItem(message) is { } anchor
+            && anchor.TranslatePoint(default, scroll) is { } location)
+        {
+            offset = scroll.Offset.Y + location.Y - position.Top;
+        }
+
+        scroll.Offset = new Vector(scroll.Offset.X, offset);
+    }
+
     private void OnChatChanging(object? sender, PropertyChangingEventArgs e)
     {
+        if (e.PropertyName is nameof(GenerationChatViewModel.IsExpanded) or nameof(GenerationChatViewModel.ConversationVersion)
+            or nameof(GenerationChatBranchMapViewModel.IsOpen))
+        {
+            RememberPosition();
+        }
+
         if (e.PropertyName != nameof(GenerationChatViewModel.ConversationVersion)
-            || !IsPresented || _scrollViewer is not { } scroll || TopLevel.GetTopLevel(this) is not { } topLevel)
+            || !_positionReady || _scrollViewer is not { } scroll || TopLevel.GetTopLevel(this) is not { } topLevel)
         {
             return;
         }
@@ -341,6 +399,7 @@ public partial class GenerationChatView : UserControl
         }
 
         if (e.PropertyName is nameof(GenerationChatViewModel.IsExpanded)
+            or nameof(GenerationChatBranchMapViewModel.IsOpen)
             or nameof(GenerationChatViewModel.ConversationVersion))
         {
             UpdatePresentation();
@@ -405,4 +464,6 @@ public partial class GenerationChatView : UserControl
     {
         CancelArrivalScroll();
     }
+
+    private sealed record ReadingPosition(GenerationChatMessageViewModel? Message, double Top, double Offset);
 }

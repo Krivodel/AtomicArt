@@ -72,6 +72,13 @@ public partial class GenerationChatMessageView : UserControl
         if (DataContext is GenerationChatMessageViewModel { AnimateInsertion: true } message)
         {
             message.AnimateInsertion = false;
+
+            if (this.FindAncestorOfType<GenerationChatView>() is { IsPresented: false })
+            {
+                SetArrivalProgress(1d);
+                return;
+            }
+
             Animate(this, ArrivalProgress, 1d, MessageArrivalDurationResourceKey, SetArrivalProgress);
         }
     }

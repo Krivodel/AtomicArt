@@ -24,6 +24,36 @@ namespace AtomicArt.Desktop.Rendering.Tests.ViewModels.Generation;
 
 public sealed partial class GenerationChatViewModelTests
 {
+    [Fact]
+    public async Task OpenCommand_WhenReturningToAnEditedBranch_PreservesTheDraftAndSendsOnlySavedContent()
+    {
+        using ChatContext context = new();
+        GenerationItemViewModel root = await context.RestoreSourceAsync(context.CreateResult("Root reply"));
+        await context.Chat.OpenCommand.ExecuteAsync(root);
+        GenerationItemViewModel next = await CompleteSingleResponseAsync(context, "Saved reply");
+        GenerationChatMessageViewModel message = context.Chat.Messages[^1];
+        GenerationReference? savedImage = message.Images.Single().Reference;
+        message.EditCommand.Execute(null);
+        message.EditText = "Unfinished edit";
+        message.RemoveResultCommand.Execute(message.Images.Single());
+
+        await context.Chat.OpenCommand.ExecuteAsync(root);
+        context.Chat.Messages.Should().OnlyContain(other => !other.IsEditing);
+        await context.Chat.OpenCommand.ExecuteAsync(next);
+
+        context.Chat.Messages[^1].Should().BeSameAs(message);
+        message.IsEditing.Should().BeTrue();
+        message.EditText.Should().Be("Unfinished edit");
+        message.Images.Should().BeEmpty();
+        GenerationChatBatch batch = await SubmitParallelAsync(context.Chat, CreateSingleResponseParameters("Continue"));
+        batch.History.Messages[^1].Text.Should().Be("Saved reply");
+        batch.History.Messages[^1].Images.Single().Should().Be(savedImage);
+        await WaitForBusyChangeAsync(context.Chat, () => batch.Runs.Single().Complete(null));
+        message.CancelCommand.Execute(null);
+        message.Text.Should().Be("Saved reply");
+        message.Images.Single().Reference.Should().Be(savedImage);
+    }
+
     [Theory]
     [InlineData("          Answer          \n\n\n\n\n")]
     [InlineData("          \n\n\n\n\n")]

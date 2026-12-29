@@ -52,7 +52,7 @@ public sealed partial class GenerationChatViewModel
             }
 
             session = _createSession();
-            session.Connect(_gallery, _panel);
+            session.Connect(_gallery);
 
             try
             {
@@ -99,45 +99,57 @@ public sealed partial class GenerationChatViewModel
             return;
         }
 
-        Dictionary<Guid, GenerationChatGroupViewModel> links = [];
-
+        Guid conversationId = GenerationChatIdentity.GetConversationId(source);
         Guid sourceId = GenerationChatIdentity.GetResponseId(source);
-        GenerationChatMessageViewModel? target = _active.Messages.LastOrDefault(message => message.IsAssistant
-            && message.HistoryResponseId == sourceId);
+        Dictionary<Guid, GenerationChatMessageViewModel> targets = [];
 
-        if (target is null)
+        foreach (GenerationChatMessageViewModel message in _active.Messages)
+        {
+            if (message.IsAssistant && message.HistoryResponseId is Guid id
+                && (id == sourceId || message.ConversationId == conversationId))
+            {
+                targets[id] = message;
+            }
+        }
+
+        if (targets.Count == 0)
         {
             return;
         }
 
-        foreach (IGrouping<Guid, GenerationItemViewModel> cards in _gallery.Items.Where(card => card.ChatGroup is { } group
-                && group.SourceCardId == sourceId)
+        List<GenerationChatGroupViewModel> links = [];
+
+        foreach (IGrouping<Guid, GenerationItemViewModel> cards in _gallery.Items
+            .Where(card => card.ChatGroup is { } group && targets.ContainsKey(group.SourceCardId)
+                && !_groups.ContainsKey(group.Id))
             .GroupBy(card => card.ChatGroup?.Id ?? Guid.Empty))
         {
-            GenerationItemViewModel first = cards.OrderBy(card => card.CreatedAtUtc).First();
-
-            if (first.ChatGroup is { } group)
+            if (cards.MinBy(card => card.CreatedAtUtc) is { ChatGroup: { } group } first)
             {
-                links.Add(group.Id, new GenerationChatGroupViewModel(group, first.Prompt,
+                links.Add(new GenerationChatGroupViewModel(group, first.Prompt,
                     cards.Select(GenerationChatIdentity.GetResponseId).Distinct().Count(), _formatter));
             }
         }
 
-        foreach (GenerationChatSessionViewModel session in _groups.Values.Where(session => session.Group is { } group
-            && group.SourceCardId == sourceId))
+        foreach (GenerationChatSessionViewModel session in _groups.Values)
         {
-            if (session.Group is { } group && session.HasGroupVariants)
+            if (session.Group is { } group && targets.ContainsKey(group.SourceCardId) && session.HasGroupVariants)
             {
-                links[group.Id] = new GenerationChatGroupViewModel(group, session.RepeatPrompt ?? string.Empty,
-                    session.VariantCount, _formatter);
-            }
-            else if (session.Group is { } empty)
-            {
-                links.Remove(empty.Id);
+                links.Add(new GenerationChatGroupViewModel(group, session.RepeatPrompt ?? string.Empty,
+                    session.VariantCount, _formatter));
             }
         }
 
-        target.SetGroups(links.Values.OrderBy(link => link.Group.CreatedAtUtc).ThenBy(link => link.Group.Id).ToArray());
+        ILookup<Guid, GenerationChatGroupViewModel> bySource = links.OrderBy(link => link.Group.CreatedAtUtc)
+            .ThenBy(link => link.Group.Id).ToLookup(link => link.Group.SourceCardId);
+
+        foreach ((Guid id, GenerationChatMessageViewModel target) in targets)
+        {
+            if (target.HasGroups || bySource.Contains(id))
+            {
+                target.SetGroups(bySource[id].ToArray());
+            }
+        }
     }
 
     private void OnGroupChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)

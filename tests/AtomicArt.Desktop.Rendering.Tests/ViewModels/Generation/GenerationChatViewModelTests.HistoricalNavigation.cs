@@ -159,7 +159,7 @@ public sealed partial class GenerationChatViewModelTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task SaveCommand_AfterOrdinaryContinuations_EditsTheOriginalWithoutTruncatingLaterHistories(bool assistant)
+    public async Task SaveCommand_AfterOrdinaryContinuations_EditsOnlyTheOpenHistory(bool assistant)
     {
         using ChatContext context = new();
         GenerationItemViewModel root = await context.RestoreSourceAsync(context.CreateResult("Root reply"));
@@ -168,20 +168,88 @@ public sealed partial class GenerationChatViewModelTests
         GenerationItemViewModel latest = await CompleteSingleResponseAsync(context, "Latest reply");
         int index = assistant ? 1 : 0;
         GenerationChatMessageViewModel message = context.Chat.Messages[index];
+        string original = message.Text;
         message.EditCommand.Execute(null);
         message.EditText = "Edited original";
 
         await message.SaveCommand.ExecuteAsync(null);
 
-        root.ChatHistory?.Messages.Should().HaveCount(2);
-        root.ChatHistory?.Messages[index].Text.Should().Be("Edited original");
+        root.Prompt.Should().Be(middle.ChatHistory?.Messages[0].Text);
+        middle.ChatHistory?.Messages[index].Text.Should().Be(original);
         middle.ChatHistory?.Messages.Should().HaveCount(4);
         middle.ChatHistory?.Messages[^1].Text.Should().Be("Middle reply");
         latest.ChatHistory?.Messages.Should().HaveCount(6);
+        latest.ChatHistory?.Messages[index].Text.Should().Be("Edited original");
         latest.ChatHistory?.Messages[^1].Text.Should().Be("Latest reply");
         await context.Chat.OpenCommand.ExecuteAsync(root);
         context.Chat.Messages.Should().HaveCount(2);
-        context.Chat.Messages[index].Text.Should().Be("Edited original");
+        context.Chat.Messages[index].Text.Should().Be(original);
+    }
+
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    [InlineData(2, true)]
+    public async Task SubmitAsync_AfterEditingAnEarlierTurn_UsesTheSavedTextAndImagesOfTheOpenChat(
+        int count, bool deleteSource)
+    {
+        using ChatContext context = new();
+        GenerationItemViewModel root = await context.RestoreSourceAsync(context.CreateResult("Original reply"));
+        await context.Chat.OpenCommand.ExecuteAsync(root);
+        GenerationItemViewModel child = await CompleteSingleResponseAsync(context, "Child");
+
+        if (deleteSource)
+        {
+            await context.Gallery.DeleteOrCancelCommand.ExecuteAsync(root);
+        }
+
+        GenerationChatMessageViewModel earlier = context.Chat.Messages[1];
+        earlier.EditCommand.Execute(null);
+        earlier.RemoveResultCommand.Execute(earlier.Images.Single());
+        earlier.EditText = "Edited reply";
+        await earlier.SaveCommand.ExecuteAsync(null);
+        GenerationChatBatch next = await SubmitParallelAsync(context.Chat,
+            CreateSingleResponseParameters("Continue") with { GenerationCount = count });
+
+        foreach (GenerationChatRun run in next.Runs)
+        {
+            run.Complete(null);
+        }
+
+        child.ChatHistory?.Messages[1].Images.Should().BeEmpty();
+        next.History.Messages[1].Images.Should().BeEmpty();
+        next.History.Messages[1].Text.Should().Be("Edited reply");
+        next.History.Messages[1].ResponseId.Should().Be(root.Id);
+        next.History.Messages[^1].ResponseId.Should().Be(child.Id);
+    }
+
+    [Fact]
+    public async Task DeleteOrCancelCommand_AfterContinuingTheParent_UpdatesAndThenRemovesTheEarlierGroup()
+    {
+        using ChatContext context = new();
+        GenerationItemViewModel root = await context.RestoreSourceAsync(context.CreateResult("Root reply"));
+        await context.Chat.OpenCommand.ExecuteAsync(root);
+        GenerationChatBatch batch = await SubmitParallelAsync(context.Chat);
+
+        for (int index = 0; index < batch.Runs.Count; index++)
+        {
+            GenerationChatResult result = context.AddResultCard(batch, $"Variant {index}", index);
+            GenerationChatRun run = batch.Runs[index];
+            await CompleteVariantAsync(context.Chat.Messages[^1].Responses[index], () => run.Complete(result));
+        }
+
+        await context.Chat.ReturnToSourceCommand.ExecuteAsync(null);
+        GenerationItemViewModel child = await CompleteSingleResponseAsync(context, "Child");
+        GenerationChatMessageViewModel earlier = context.Chat.Messages[1];
+        earlier.Groups.Single().CountText.Should().Contain("2 variants");
+
+        await context.Gallery.DeleteOrCancelCommand.ExecuteAsync(context.Gallery.Items.Single(card => card.Id == batch.Runs[0].Id));
+        earlier.Groups.Single().CountText.Should().Contain("1 variant");
+        await context.Gallery.DeleteOrCancelCommand.ExecuteAsync(context.Gallery.Items.Single(card => card.Id == batch.Runs[1].Id));
+
+        earlier.HasGroups.Should().BeFalse();
+        context.Chat.Messages[^1].HistoryResponseId.Should().Be(child.Id);
+        context.Chat.Messages.SelectMany(message => message.Groups).Should().BeEmpty();
     }
 
     private static NanoBanana2GenerationParameters CreateSingleResponseParameters(string prompt)

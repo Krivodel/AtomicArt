@@ -45,7 +45,6 @@ internal sealed partial class GenerationChatSessionViewModel
             _messages.Add(CreateMessage(message));
         }
 
-        _sourceMessageCount = _messages.Count;
         GenerationChatRun[] runs = _gallery.Items.Where(card => card.ChatGroup?.Id == group.Id)
             .OrderBy(card => card.ChatGroup?.VariantOrdinal)
             .GroupBy(GenerationChatIdentity.GetResponseId)
@@ -104,6 +103,7 @@ internal sealed partial class GenerationChatSessionViewModel
             return;
         }
 
+        int previousCount = VariantCount;
         GenerationChatRun[] runs = _conversationBatches.SelectMany(batch => batch.Generation.Runs).ToArray();
 
         foreach (GenerationChatRun run in runs)
@@ -144,8 +144,11 @@ internal sealed partial class GenerationChatSessionViewModel
             }
         }
 
-        OnPropertyChanged(nameof(HasGroupVariants));
-        OnPropertyChanged(nameof(VariantCount));
+        if (previousCount != VariantCount)
+        {
+            OnPropertyChanged(nameof(HasGroupVariants));
+            OnPropertyChanged(nameof(VariantCount));
+        }
     }
 
     private void OnGroupCardChanged(object? sender, PropertyChangedEventArgs e)

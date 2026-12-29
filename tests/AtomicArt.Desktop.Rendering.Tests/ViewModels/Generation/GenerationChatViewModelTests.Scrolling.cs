@@ -21,6 +21,67 @@ public sealed partial class GenerationChatViewModelTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task ChatView_AfterLeavingAndResizing_RestoresTheSameMessageOrFollowsTheEnd(bool atEnd)
+    {
+        await DesktopControlTestBase.DispatchAsync(typeof(GenerationChatViewModelTests), async () =>
+        {
+            using ChatContext context = new();
+            GenerationChatMessage[] messages = Enumerable.Range(0, 30)
+                .Select(index => new GenerationChatMessage(index % 2 == 1,
+                    $"Message {index} with a long line that wraps when the chat gets narrower. Another sentence for the next line.",
+                    new DateTime(2026, 11, 25), Array.Empty<GenerationReference>())).ToArray();
+            GenerationItemViewModel source = await context.RestoreSavedChatAsync(new GenerationChatHistory(messages, includesCardTurn: true));
+            await context.Chat.OpenCommand.ExecuteAsync(source);
+            GenerationItemViewModel next = await CompleteSingleResponseAsync(context, "Latest reply");
+            GenerationChatView view = new() { DataContext = context.Chat };
+            Window window = DesktopControlTestBase.Show(view, 800d, 440d);
+
+            try
+            {
+                await WaitForFramesAsync(window, () => view.IsPresented);
+                ScrollViewer scroll = view.GetVisualDescendants().OfType<ScrollViewer>().First();
+                scroll.Offset.Y.Should().BeApproximately(scroll.ScrollBarMaximum.Y, 1d, "the first visit should start at the last reply");
+
+                GenerationChatMessageView Anchor()
+                {
+                    return view.GetVisualDescendants().OfType<GenerationChatMessageView>().ElementAt(14);
+                }
+
+                if (!atEnd)
+                {
+                    Point position = Anchor().TranslatePoint(default, scroll) ?? throw new InvalidOperationException();
+                    scroll.Offset = new Vector(0d, scroll.Offset.Y + position.Y + 12d);
+                    await WaitForFramesAsync(window, () => Math.Abs((Anchor().TranslatePoint(default, scroll)?.Y ?? 0d) + 12d) <= 1d);
+                }
+
+                await context.Chat.OpenCommand.ExecuteAsync(source);
+                await WaitForFramesAsync(window, () => scroll.IsHitTestVisible);
+                scroll.Offset.Y.Should().BeApproximately(scroll.ScrollBarMaximum.Y, 1d);
+                window.Width = 430d;
+                window.CaptureRenderedFrame()?.Dispose();
+                await context.Chat.OpenCommand.ExecuteAsync(next);
+                await WaitForFramesAsync(window, () => scroll.IsHitTestVisible);
+
+                if (atEnd)
+                {
+                    scroll.Offset.Y.Should().BeApproximately(scroll.ScrollBarMaximum.Y, 1d);
+                }
+                else
+                {
+                    Point restored = Anchor().TranslatePoint(default, scroll) ?? throw new InvalidOperationException();
+                    restored.Y.Should().BeApproximately(-12d, 1d);
+                }
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task ChatView_WithHistoryFade_FillsTheSurfaceAndMasksOnlyTheClippedBottomEdge(bool overflowing)
     {
         await DesktopControlTestBase.DispatchAsync(typeof(GenerationChatViewModelTests), async () =>

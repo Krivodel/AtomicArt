@@ -44,7 +44,7 @@ public sealed class GenerationChatSessionViewModelTests
         await gallery.RestoreStateAsync(cards, CancellationToken.None);
         Mock<IGenerationReferenceStore> references = new();
         using GenerationChatSessionViewModel session = CreateSession(references.Object);
-        session.Connect(gallery, Mock.Of<IGenerationPanelPresetTarget>());
+        session.Connect(gallery);
 
         await session.OpenGroupAsync(group, gallery.Items[0], CancellationToken.None);
 
@@ -62,7 +62,7 @@ public sealed class GenerationChatSessionViewModelTests
         session.GetVariantCard(reply).Should().Be(gallery.Items[0]);
         gallery.Items.Should().OnlyContain(card => card.ChatHistory != null
             && card.ChatHistory.Messages.Last().Images.Count == 3);
-        await session.OpenSessionAsync(gallery.Items[0], null, CancellationToken.None);
+        await session.OpenSessionAsync(gallery.Items[0], CancellationToken.None);
         session.Messages.Last().Images.Select(image => image.Reference).Should().Equal(images);
     }
 

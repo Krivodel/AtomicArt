@@ -28,12 +28,12 @@ public sealed partial class GenerationChatViewModelTests
             0d, FirstCount, Array.Empty<AttachedImageDto>());
         TaskCompletionSource admitted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         List<GenerationChatBatch> batches = [];
-        Task first = context.Chat.SubmitAsync(parameters, (sent, _) =>
+        Task first = context.Chat.SubmitAsync(CaptureSubmission(context.Chat, parameters), (sent, _) =>
         {
             batches.Add(sent.ChatBatch ?? throw new InvalidOperationException());
             return admitted.Task;
         }, CancellationToken.None);
-        Task second = context.Chat.SubmitAsync(parameters with { GenerationCount = 2 }, (sent, _) =>
+        Task second = context.Chat.SubmitAsync(CaptureSubmission(context.Chat, parameters), (sent, _) =>
         {
             batches.Add(sent.ChatBatch ?? throw new InvalidOperationException());
             return Task.CompletedTask;

@@ -2,7 +2,7 @@ using AtomicArt.Desktop.Services.Generation;
 
 namespace AtomicArt.Desktop.ViewModels.Generation;
 
-public sealed class GenerationChatGroupViewModel
+public sealed record GenerationChatGroupViewModel
 {
     public GenerationChatGroup Group { get; }
     public string Prompt { get; }

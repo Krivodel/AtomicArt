@@ -57,6 +57,7 @@ public sealed partial class GenerationChatMessageViewModel : AsyncOperationViewM
     public ICommand? ReorderAttachment => IsEditing ? MoveReferenceCommand : null;
 
     internal Guid? HistoryResponseId => ResponseId ?? GenerationChatIdentity.GetResponseId(_message);
+    internal Guid? ConversationId => _message.SourceCardId;
 
     private bool HasAvailableImageSlots => _images.Count < LocalCodexImageModel.Option.MaxAttachedImages;
     private bool CanPickImages => IsEditing && !IsLoading && HasAvailableImageSlots;
@@ -184,6 +185,11 @@ public sealed partial class GenerationChatMessageViewModel : AsyncOperationViewM
 
     internal void SetGroups(IReadOnlyList<GenerationChatGroupViewModel> groups)
     {
+        if (Groups.SequenceEqual(groups))
+        {
+            return;
+        }
+
         Groups = groups;
         OnPropertyChanged(nameof(Groups));
         OnPropertyChanged(nameof(HasGroups));
