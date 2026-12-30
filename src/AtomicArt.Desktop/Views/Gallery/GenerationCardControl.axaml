@@ -168,10 +168,9 @@
                 <Border x:Name="GenerationCardInfo"
                         Grid.Row="1"
                         Classes="generation-card-info"
-                        Classes.favorite="{Binding IsFavorite}"
                         Classes.metadata-hovered="{Binding #PromptDragSource.IsPointerOver}">
-                    <Panel>
-                        <Border Classes="generation-card-info-hover" />
+                    <Panel x:Name="CardInfoLayers">
+                        <Border x:Name="CardInfoHover" Classes="generation-card-info-hover" />
                         <Grid Margin="{StaticResource GalleryCardInfoPadding}"
                               RowDefinitions="*,Auto">
                             <uiControls:OverflowEllipsisTextBlock Grid.Row="0"
@@ -196,7 +195,7 @@
                       Margin="2,0"
                       HorizontalAlignment="Stretch"
                       VerticalAlignment="Bottom"
-                      IsVisible="{Binding IsFavorite}"
+                      IsVisible="False"
                       Data="M0,4 L0,3 C8,3 12,2.7 18,2.2 C26,1.4 31,0.1 38,0.1 L62,0.1 C69,0.1 74,1.4 82,2.2 C88,2.7 92,3 100,3 L100,4 Z"
                       Fill="{StaticResource GalleryFavoriteAccentBrush}"
                       IsHitTestVisible="False"

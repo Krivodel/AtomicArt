@@ -26,6 +26,7 @@ using AtomicArt.Desktop.Controls.Gallery;
 using AtomicArt.Desktop.Resources;
 using AtomicArt.Desktop.Services.Generation;
 using AtomicArt.Desktop.Services.Generation.LocalCodex;
+using AtomicArt.Desktop.Services.UiAnimation;
 using AtomicArt.Desktop.Tests.Common;
 using AtomicArt.Desktop.Tests.Services.Generation;
 using AtomicArt.Desktop.Tests.Services.Gallery.Thumbnails;
@@ -74,6 +75,95 @@ public sealed class GenerationCardControlTests : DesktopControlTestBase
                 window.MouseDown(new Point(110d, 110d), MouseButton.Left);
                 window.MouseUp(new Point(110d, 110d), MouseButton.Left);
                 opened.Should().BeSameAs(item);
+            });
+        });
+    }
+
+    [Fact]
+    public async Task Favorite_WhenToggled_WaveRevealsFooterFromBottomWithoutResizingCard()
+    {
+        await DispatchAsync(typeof(GenerationCardControlTests), () =>
+        {
+            TestUiFrameScheduler frames = new();
+            GenerationItemViewModel item = CreateItem("art.png", "thumbnail.png");
+            GenerationCardControl card = new() { FavoriteAnimationScheduler = new(frames), DataContext = item };
+            Show(card, GalleryLayoutService.CardWidth, GalleryLayoutService.CardHeight, window =>
+            {
+                Border info = card.FindControl<Border>("GenerationCardInfo") ?? throw new InvalidOperationException();
+                Rect original = card.Bounds;
+                Point origin = info.TranslatePoint(default, window) ?? throw new InvalidOperationException();
+                int x = (int)origin.X + 6;
+                int top = (int)origin.Y + 9;
+                int bottom = (int)origin.Y + (int)info.Bounds.Height - 12;
+                using SKBitmap before = CaptureRenderedBitmap(window);
+                frames.HasQueuedFrame.Should().BeFalse();
+
+                item.IsFavorite = true;
+                frames.RunNextFrame(TimeSpan.Zero);
+                frames.RunNextFrame(TimeSpan.FromMilliseconds(260));
+                using SKBitmap middle = CaptureRenderedBitmap(window);
+                frames.RunNextFrame(TimeSpan.FromMilliseconds(520));
+                using SKBitmap after = CaptureRenderedBitmap(window);
+
+                middle.GetPixel(x, top).Should().Be(before.GetPixel(x, top));
+                middle.GetPixel(x, bottom).Should().Be(after.GetPixel(x, bottom));
+                after.GetPixel(x, top).Should().NotBe(before.GetPixel(x, top));
+                int center = (int)origin.Y + (int)info.Bounds.Height / 2;
+                Enumerable.Range(center - 16, 32).Should().Contain(y =>
+                    middle.GetPixel(x, y) != before.GetPixel(x, y) && middle.GetPixel(x, y) != after.GetPixel(x, y));
+                card.Bounds.Should().Be(original);
+                card.GetVisualDescendants().OfType<FavoritePixelWave>().Should().BeEmpty();
+                frames.HasQueuedFrame.Should().BeFalse();
+
+                item.IsFavorite = false;
+                frames.RunNextFrame(TimeSpan.FromSeconds(1));
+                frames.RunNextFrame(TimeSpan.FromSeconds(1.4));
+                using SKBitmap restored = CaptureRenderedBitmap(window);
+                restored.GetPixel(x, bottom).Should().Be(before.GetPixel(x, bottom));
+                frames.HasQueuedFrame.Should().BeFalse();
+            });
+        });
+    }
+
+    [Fact]
+    public void Favorite_WhenReversedThenRecycled_OnlyAnimatesTheOriginalCard()
+    {
+        Dispatch(() =>
+        {
+            TestUiFrameScheduler frames = new();
+            GenerationItemViewModel item = CreateItem("first.png", "first.jpg");
+            GenerationItemViewModel replacement = CreateItem("next.png", "next.jpg");
+            replacement.IsFavorite = true;
+            GenerationCardControl card = new() { FavoriteAnimationScheduler = new(frames), DataContext = item };
+            Show(card, GalleryLayoutService.CardWidth, GalleryLayoutService.CardHeight, window =>
+            {
+                item.IsFavorite = true;
+                frames.RunNextFrame(TimeSpan.Zero);
+                frames.RunNextFrame(TimeSpan.FromMilliseconds(208));
+                FavoritePixelWave wave = card.GetVisualDescendants().OfType<FavoritePixelWave>().Single();
+                wave.IsHitTestVisible.Should().BeFalse();
+                double progress = wave.Progress;
+
+                item.IsFavorite = false;
+                wave.Progress.Should().Be(progress);
+                frames.RunNextFrame(TimeSpan.FromMilliseconds(210));
+                frames.RunNextFrame(TimeSpan.FromMilliseconds(260));
+                wave.Progress.Should().BePositive().And.BeLessThan(progress);
+
+                card.DataContext = replacement;
+                frames.RunFrame(TimeSpan.FromSeconds(1));
+                item.IsFavorite = true;
+                window.UpdateLayout();
+
+                frames.HasQueuedFrame.Should().BeFalse();
+                card.GetVisualDescendants().OfType<FavoritePixelWave>().Should().BeEmpty();
+                Border info = card.FindControl<Border>("GenerationCardInfo") ?? throw new InvalidOperationException();
+                info.Classes.Should().Contain("favorite");
+                replacement.IsFavorite = false;
+                frames.HasQueuedFrame.Should().BeTrue();
+                window.Content = null;
+                frames.RunFrame(TimeSpan.FromSeconds(2));
+                frames.HasQueuedFrame.Should().BeFalse();
             });
         });
     }

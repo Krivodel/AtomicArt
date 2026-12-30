@@ -1,3 +1,5 @@
+using System.ComponentModel;
+
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -11,6 +13,7 @@ using AtomicArt.Desktop.Controls;
 using AtomicArt.Desktop.Controls.Gallery;
 using AtomicArt.Desktop.Services;
 using AtomicArt.Desktop.Services.Gallery.Thumbnails;
+using AtomicArt.Desktop.Services.UiAnimation;
 using AtomicArt.Desktop.ViewModels.Gallery;
 
 namespace AtomicArt.Desktop.Views.Gallery;
@@ -171,6 +174,10 @@ public partial class GenerationCardControl :
         set => GenerationPreview.ExpansionHost = value;
     }
 
+    internal UiAnimationScheduler? FavoriteAnimationScheduler { get; init; }
+
+    private GenerationItemViewModel? _favoriteSource;
+    private FavoritePixelWave? _favoriteWave;
     private readonly OpenWithApplicationIconStore _openWithIcons = new();
     private PromptDragCandidate? _promptDragCandidate;
     private bool _isPromptDragActive;
@@ -199,6 +206,7 @@ public partial class GenerationCardControl :
 
     void IGalleryRemovalAnimationParticipant.PrepareForRemovalTransfer()
     {
+        FinishFavoriteWave();
         GenerationPreview.PrepareForRemovalTransfer();
     }
 
@@ -266,8 +274,24 @@ public partial class GenerationCardControl :
             previewSourceScheduler);
     }
 
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs eventArgs)
+    {
+        base.OnAttachedToVisualTree(eventArgs);
+        SetFavoriteSource(DataContext as GenerationItemViewModel);
+    }
+
+    protected override void OnDataContextChanged(EventArgs e)
+    {
+        base.OnDataContextChanged(e);
+        if (this.IsAttachedToVisualTree())
+        {
+            SetFavoriteSource(DataContext as GenerationItemViewModel);
+        }
+    }
+
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs eventArgs)
     {
+        SetFavoriteSource(null);
         _openWithLoadVersion++;
         ClearOpenWithApplicationItems(OpenWithMenuItem);
         base.OnDetachedFromVisualTree(eventArgs);
@@ -277,12 +301,81 @@ public partial class GenerationCardControl :
     {
         base.OnPropertyChanged(change);
 
+        if (change.Property == IsVisibleProperty && !IsVisible && _favoriteWave is not null)
+        {
+            FinishFavoriteWave();
+        }
+
         if (change.Property == GenerationCardControl.IsSelectionDimmedProperty)
         {
             PseudoClasses.Set(
                 ":selection-dimmed",
                 change.GetNewValue<bool>());
         }
+    }
+
+    private void SetFavoriteSource(GenerationItemViewModel? item)
+    {
+        if (ReferenceEquals(_favoriteSource, item))
+        {
+            return;
+        }
+
+        if (_favoriteSource is not null)
+        {
+            _favoriteSource.PropertyChanged -= OnFavoriteChanged;
+        }
+
+        _favoriteSource = item;
+        if (item is not null)
+        {
+            item.PropertyChanged += OnFavoriteChanged;
+        }
+
+        FinishFavoriteWave();
+    }
+
+    private void OnFavoriteChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(GenerationItemViewModel.IsFavorite) || _favoriteSource is null)
+        {
+            return;
+        }
+
+        if (FavoriteAnimationScheduler is not { } scheduler
+            || !IsEffectivelyVisible
+            || Opacity <= 0d
+            || GenerationCardInfo.Bounds.Width <= 0d
+            || !WindowPresentationState.IsPresented(TopLevel.GetTopLevel(this)))
+        {
+            FinishFavoriteWave();
+            return;
+        }
+
+        if (_favoriteWave is null)
+        {
+            _favoriteWave = new FavoritePixelWave(GenerationCardRoot, CardInfoHover, FavoriteAccent);
+            CardInfoLayers.Children.Insert(1, _favoriteWave);
+            GenerationCardInfo.Classes.Remove("favorite");
+            FavoriteAccent.IsVisible = true;
+        }
+
+        _favoriteWave.Play(scheduler, _favoriteSource.IsFavorite, FinishFavoriteWave);
+    }
+
+    private void FinishFavoriteWave()
+    {
+        if (_favoriteWave is not null)
+        {
+            FavoriteAnimationScheduler?.Cancel(_favoriteWave);
+            _favoriteWave.Reset();
+            CardInfoLayers.Children.Remove(_favoriteWave);
+            _favoriteWave = null;
+        }
+
+        bool favorite = _favoriteSource?.IsFavorite == true;
+        GenerationCardInfo.Classes.Set("favorite", favorite);
+        FavoriteAccent.IsVisible = favorite;
     }
 
     private static bool IsVisualOrDescendantOf(Visual visual, Visual ancestor)

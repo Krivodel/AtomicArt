@@ -45,7 +45,7 @@ internal sealed class GenerationCardControlFactory : IGalleryCardControlFactory
 
         GenerationCardControl control = _pooledControls.Count > 0
             ? _pooledControls.Pop()
-            : new GenerationCardControl();
+            : new GenerationCardControl { FavoriteAnimationScheduler = _animationScheduler };
         PrepareControl(control, commands, previewExpansionHost);
 
         return control;
