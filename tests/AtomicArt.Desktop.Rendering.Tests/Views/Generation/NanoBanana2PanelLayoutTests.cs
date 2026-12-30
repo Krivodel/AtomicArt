@@ -174,6 +174,53 @@ public sealed class NanoBanana2PanelLayoutTests : DesktopControlTestBase
         });
     }
 
+    [Theory]
+    [InlineData(1d)]
+    [InlineData(1.1d)]
+    public async Task CodexApi_WhenQualityChangesInNarrowRow_KeepsBackgroundInsideInlineHost(double scale)
+    {
+        await DispatchAsync(typeof(NanoBanana2PanelLayoutTests), () =>
+        {
+            using UniversalNanoBananaPanelViewModel panel = CreateCodexPanel(TestLocalizationTextProvider.Russian);
+            panel.SelectedModelChoice = panel.ModelChoices.Single(choice => choice.ApiImageModel?.Id == "gpt-image-2-6-sunburst");
+            panel.SelectedQuality = "High";
+            panel.SelectedComplexity = "Low";
+            TestUiFrameScheduler frames = new();
+            NanoBanana2PanelView view = new(frames) { DataContext = panel };
+            Window window = Show(CreateScaledPanel(view, scale), 1840 * scale, PanelHeight * scale);
+
+            try
+            {
+                Render(window, frames);
+                Grid row = view.FindControl<Grid>("GenerationParametersRow") ?? throw new InvalidOperationException();
+                ContentControl host = view.FindControl<ContentControl>("InlineGenerationOptionsHost") ?? throw new InvalidOperationException();
+                ComboBox quality = view.FindControl<ComboBox>("QualityComboBox") ?? throw new InvalidOperationException();
+                window.Width -= (GetFreeRowWidth(row) + 100) * scale;
+                Render(window, frames);
+                double width = row.Bounds.Width;
+
+                foreach (string value in new[] { "Low", "High", "Max", "Low" })
+                {
+                    quality.SelectedItem = panel.QualityLevels.Single(level => level.Value == value);
+                    Render(window, frames);
+
+                    panel.SelectedQuality.Should().Be(value);
+                    row.Bounds.Width.Should().Be(width);
+                    host.IsEffectivelyVisible.Should().BeTrue();
+                    ComboBox background = GetVisibleFields(row).Single(field => field.DataContext == panel.AdditionalOptions.Single());
+                    Point right = background.TranslatePoint(new Point(background.Bounds.Width, 0), host)
+                        ?? throw new InvalidOperationException();
+                    right.X.Should().BeLessThanOrEqualTo(host.Bounds.Width + 0.01, "quality {0} must leave room for the entire background field", value);
+                    GetFreeRowWidth(row).Should().BeInRange(-1d, 2d);
+                }
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
     [Fact]
     public async Task CodexOptions_WhenLabelsFinishLoadingAfterFirstLayout_ShowInlineWithoutResizing()
     {

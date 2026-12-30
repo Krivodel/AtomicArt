@@ -51,7 +51,6 @@ internal sealed class GenerationOptionsLayoutController
     private double _progress;
     private double _regularWidth;
     private double _compactWidth;
-    private double _inlineWidth;
     private double _availableWidth;
 
     internal GenerationOptionsLayoutController(
@@ -210,11 +209,7 @@ internal sealed class GenerationOptionsLayoutController
 
             showInline = FitParameters();
 
-            if (showInline)
-            {
-                _inlineWidth = _optionsPanel.DesiredSize.Width;
-            }
-            else if (_inlineHost.Content is not null)
+            if (!showInline && _inlineHost.Content is not null)
             {
                 _optionsPanel.Classes.Set(CompactClass, wasCompact);
             }
@@ -394,7 +389,7 @@ internal sealed class GenerationOptionsLayoutController
     {
         bool inline = ReferenceEquals(_inlineHost.Content, _optionsPanel);
         _optionsPanel.Classes.Set(InlineClass, inline);
-        _optionsPanel.Width = inline ? _inlineWidth : double.NaN;
+        _optionsPanel.Width = inline && !_showInline ? _optionsPanel.Bounds.Width : double.NaN;
     }
 
     private void CommitLayout()
