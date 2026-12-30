@@ -6,7 +6,6 @@
              xmlns:converters="using:Avalonia.Data.Converters"
              xmlns:generation="using:AtomicArt.Desktop.ViewModels.Generation"
              xmlns:i18n="https://codewf.com"
-             xmlns:models="using:AtomicArt.Desktop.Services"
              xmlns:resources="using:AtomicArt.Desktop.Resources"
              xmlns:system="clr-namespace:System;assembly=System.Runtime"
              xmlns:views="using:AtomicArt.Desktop.Views.Generation"
@@ -22,7 +21,7 @@
         <Grid RowDefinitions="Auto,Auto,*,Auto,Auto">
             <Grid x:Name="GenerationParametersRow"
                   Grid.Row="0"
-                  ColumnDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,*">
+                  ColumnDefinitions="Auto,Auto,Auto,Auto,Auto,*">
                 <ComboBox x:Name="ModelComboBox"
                           Grid.Column="0"
                           MinWidth="{StaticResource GenerationModelComboMinWidth}"
@@ -30,12 +29,18 @@
                           HorizontalAlignment="Left"
                           Classes="has-tooltip"
                           IsEnabled="{Binding HasLoadedCatalog}"
-                          ToolTip.Tip="{i18n:I18n {x:Static resources:ToolTipLocalizationKeys+Generation.Model}}"
-                          ItemsSource="{Binding AvailableModels}"
-                          SelectedItem="{Binding SelectedModel}">
+                          ContainerPrepared="OnModelContainerPrepared"
+                          ToolTip.Tip="{Binding ModelDescription}"
+                          ItemsSource="{Binding ModelChoices}"
+                          SelectedItem="{Binding SelectedModelChoice}">
+                    <ComboBox.Styles>
+                        <Style Selector="ComboBoxItem.has-tooltip" x:DataType="generation:GenerationModelChoice">
+                            <Setter Property="ToolTip.Tip" Value="{Binding Label.Description}" />
+                        </Style>
+                    </ComboBox.Styles>
                     <ComboBox.ItemTemplate>
-                        <DataTemplate x:DataType="models:ImageModelOption">
-                            <TextBlock TextTrimming="CharacterEllipsis" Text="{Binding DisplayName}" />
+                        <DataTemplate x:DataType="generation:GenerationModelChoice">
+                            <TextBlock TextTrimming="CharacterEllipsis" Text="{Binding Label.DisplayName}" />
                         </DataTemplate>
                     </ComboBox.ItemTemplate>
                 </ComboBox>
@@ -56,14 +61,8 @@
                     </ComboBox.ItemTemplate>
                 </ComboBox>
 
-                <Border x:Name="InlineImageSourceHost"
-                        Grid.Column="2"
-                        VerticalAlignment="Center"
-                        IsVisible="{Binding HasCodexImageChoice}"
-                        IsHitTestVisible="{Binding #InlineGenerationOptionsHost.IsHitTestVisible}" />
-
                 <ComboBox x:Name="AspectRatioComboBox"
-                          Grid.Column="3"
+                          Grid.Column="2"
                           MinWidth="{StaticResource GenerationOptionComboMinWidth}"
                           Classes="has-tooltip"
                           IsEnabled="{Binding HasLoadedCatalog}"
@@ -77,7 +76,7 @@
                           SelectedItem="{Binding SelectedAspectRatioOption}" />
 
                 <ComboBox x:Name="ResolutionComboBox"
-                          Grid.Column="4"
+                          Grid.Column="3"
                           MinWidth="{StaticResource GenerationOptionComboMinWidth}"
                           Classes="has-tooltip"
                           IsVisible="{Binding !IsLocalCodexSelected}"
@@ -87,7 +86,7 @@
                           SelectedItem="{Binding SelectedResolution}" />
 
                 <Grid x:Name="GenerationOptionsSlot"
-                      Grid.Column="5"
+                      Grid.Column="4"
                       Margin="{StaticResource GenerationAdvancedOptionsMargin}"
                       IsVisible="{Binding SupportsGenerationOptions}"
                       ClipToBounds="True">
@@ -120,7 +119,7 @@
                 </Grid>
 
                 <Popup x:Name="TemperaturePopup"
-                       Grid.Column="5"
+                       Grid.Column="4"
                        IsVisible="{Binding SupportsGenerationOptions}"
                        Closed="OnTemperaturePopupClosed"
                        InheritsTransform="True"
@@ -141,38 +140,6 @@
                                 <StackPanel x:Name="GenerationOptionsPanel"
                                             Classes="generation-advanced-options"
                                             Spacing="12">
-                                    <ComboBox x:Name="CodexImageSourceSelector"
-                                              MinWidth="{StaticResource GenerationOptionComboMinWidth}"
-                                              Classes="has-tooltip"
-                                              IsVisible="{Binding HasCodexImageChoice}"
-                                              ContainerPrepared="OnImageSourceContainerPrepared"
-                                              AutomationProperties.Name="{i18n:I18n {x:Static resources:GenerationUiLocalizationKeys+CodexImage.Label}}"
-                                              ToolTip.Tip="{Binding CodexImageSourceDescription}"
-                                              ItemsSource="{Binding CodexImageSources}"
-                                              SelectedItem="{Binding SelectedCodexImageSource}">
-                                        <ComboBox.Styles>
-                                            <Style Selector="ComboBoxItem" x:DataType="generation:GenerationOptionViewModel">
-                                                <Setter Property="AutomationProperties.Name" Value="{Binding DisplayName}" />
-                                            </Style>
-                                            <Style Selector="ComboBoxItem.has-tooltip" x:DataType="generation:GenerationOptionViewModel">
-                                                <Setter Property="ToolTip.Tip" Value="{Binding Description}" />
-                                            </Style>
-                                            <Style Selector="TextBlock.source-name">
-                                                <Setter Property="Text" Value="API" />
-                                            </Style>
-                                            <Style Selector="TextBlock.source-name.built-in" x:DataType="generation:GenerationOptionViewModel">
-                                                <Setter Property="Text" Value="{Binding DisplayName}" />
-                                            </Style>
-                                        </ComboBox.Styles>
-                                        <ComboBox.ItemTemplate>
-                                            <DataTemplate x:DataType="generation:GenerationOptionViewModel">
-                                                <TextBlock Classes="source-name"
-                                                           Classes.built-in="{Binding LocalizationKey,
-                                                                                      Converter={x:Static converters:ObjectConverters.Equal},
-                                                                                      ConverterParameter={x:Static resources:GenerationUiLocalizationKeys+CodexImage.BuiltIn}}" />
-                                            </DataTemplate>
-                                        </ComboBox.ItemTemplate>
-                                    </ComboBox>
                                     <ComboBox x:Name="CodexResolutionComboBox"
                                               HorizontalAlignment="Stretch"
                                               Classes="has-tooltip"
@@ -289,7 +256,7 @@
                 </Popup>
 
                 <ComboBox x:Name="GenerationCountComboBox"
-                          Grid.Column="6"
+                          Grid.Column="5"
                           MinWidth="80"
                           MaxWidth="{StaticResource GenerationOptionComboMinWidth}"
                           Margin="0,0,-5,0"

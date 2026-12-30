@@ -52,7 +52,6 @@ public static class GenerationUiLocalizationKeys
     public static class CodexImage
     {
         public const string Label = "Generation.CodexImage.Label";
-        public const string BuiltIn = "Generation.CodexImage.BuiltIn";
         public const string Sunburst = "Generation.CodexImage.Sunburst";
         public const string Flare = "Generation.CodexImage.Flare";
     }

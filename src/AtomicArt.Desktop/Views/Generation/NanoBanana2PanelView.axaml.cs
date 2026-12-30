@@ -134,8 +134,6 @@ public partial class NanoBanana2PanelView : UserControl
         _optionsLayoutController = new GenerationOptionsLayoutController(
             GenerationParametersRow,
             ModelComboBox,
-            InlineImageSourceHost,
-            CodexImageSourceSelector,
             GenerationOptionsSlot,
             InlineGenerationOptionsHost,
             GenerationSettingsButtonHost,
@@ -904,9 +902,9 @@ public partial class NanoBanana2PanelView : UserControl
         HideAspectRatioHint();
     }
 
-    private void OnImageSourceContainerPrepared(object? sender, ContainerPreparedEventArgs e)
+    private void OnModelContainerPrepared(object? sender, ContainerPreparedEventArgs e)
     {
-        e.Container.Classes.Set("has-tooltip", CodexImageSourceSelector.Items[e.Index] is GenerationOptionViewModel { Description: not null });
+        e.Container.Classes.Set("has-tooltip", ModelComboBox.Items[e.Index] is GenerationModelChoice { ApiImageModel: not null });
     }
 
     private void OnAspectRatioContainerPrepared(object? sender, ContainerPreparedEventArgs e)

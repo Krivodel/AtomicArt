@@ -105,7 +105,7 @@ public sealed class NanoBanana2PanelLayoutTests : DesktopControlTestBase
         {
             const double PanelWidth = 949.6363636363631d;
             const double UiScale = 1.1d;
-            string label = GenerationUiLocalizationKeys.Thinking.ExtraHigh;
+            string label = new('W', 80);
             Mock<ILocalizationTextProvider> text = new();
             text.Setup(provider => provider.Get(It.IsAny<string>())).Returns((string key) =>
                 key == GenerationUiLocalizationKeys.Thinking.ExtraHigh ? label : TestLocalizationTextProvider.Russian.Get(key));
@@ -227,7 +227,7 @@ public sealed class NanoBanana2PanelLayoutTests : DesktopControlTestBase
                 Render(window, frames);
                 ComboBox models = view.FindControl<ComboBox>("ModelComboBox") ?? throw new InvalidOperationException();
                 ComboBox resolution = view.FindControl<ComboBox>("ResolutionComboBox") ?? throw new InvalidOperationException();
-                models.SelectedItem = panel.AvailableModels.Single(model => model.Id == "gpt-image-2-6-sunburst");
+                models.SelectedItem = panel.ModelChoices.Single(choice => choice.Model.Id == "gpt-image-2-6-sunburst");
                 Render(window, frames);
 
                 ComboBox aspect = view.FindControl<ComboBox>("AspectRatioComboBox") ?? throw new InvalidOperationException();
@@ -240,7 +240,7 @@ public sealed class NanoBanana2PanelLayoutTests : DesktopControlTestBase
                 Render(window, frames);
                 aspect.IsEffectivelyVisible.Should().BeTrue();
                 panel.SelectedResolution.Should().Be("4K");
-                models.SelectedItem = panel.AvailableModels.Single(model => model.Id == "gpt-image-2-6-flare");
+                models.SelectedItem = panel.ModelChoices.Single(choice => choice.Model.Id == "gpt-image-2-6-flare");
                 Render(window, frames);
 
                 panel.SelectedResolution.Should().Be("4K");
@@ -264,7 +264,7 @@ public sealed class NanoBanana2PanelLayoutTests : DesktopControlTestBase
         await DispatchAsync(typeof(NanoBanana2PanelLayoutTests), () =>
         {
             using UniversalNanoBananaPanelViewModel panel = CreateCodexPanel(TestLocalizationTextProvider.Russian);
-            panel.SelectedCodexImageSource = panel.CodexImageSources.Single(source => source.Value == imageModelId);
+            panel.SelectedModelChoice = panel.ModelChoices.Single(choice => choice.ApiImageModel?.Id == imageModelId);
             panel.SelectedQuality = "Xhigh";
             TestUiFrameScheduler frames = new();
             NanoBanana2PanelView view = new(frames) { DataContext = panel };
@@ -274,7 +274,7 @@ public sealed class NanoBanana2PanelLayoutTests : DesktopControlTestBase
             {
                 Render(window, frames);
                 Grid row = view.FindControl<Grid>("GenerationParametersRow") ?? throw new InvalidOperationException();
-                ComboBox source = view.FindControl<ComboBox>("CodexImageSourceSelector")
+                ComboBox source = view.FindControl<ComboBox>("ModelComboBox")
                     ?? throw new InvalidOperationException();
                 window.Width = 1840;
                 Render(window, frames);
@@ -284,41 +284,32 @@ public sealed class NanoBanana2PanelLayoutTests : DesktopControlTestBase
                     .OrderBy(field => field.TranslatePoint(default, row)?.X)
                     .ToArray();
                 fields.Select(field => field.SelectedItem).Should().Equal(
-                    panel.SelectedModel, panel.SelectedCodexTextModel, panel.SelectedCodexImageSource,
+                    panel.SelectedModelChoice, panel.SelectedCodexTextModel,
                     panel.SelectedAspectRatioOption, panel.SelectedResolution, panel.SelectedCodexReasoningEffort,
                     panel.SelectedQualityOption, panel.SelectedComplexityOption,
                     panel.AdditionalOptions.Single().SelectedOption, panel.GenerationCount);
-                fields[2].Should().BeSameAs(source);
-                source.GetVisualDescendants().OfType<TextBlock>().Select(text => text.Text).Should().Contain("API");
+                fields[0].Should().BeSameAs(source);
+                source.GetVisualDescendants().OfType<TextBlock>().Select(text => text.Text)
+                    .Should().Contain(panel.SelectedModelChoice?.Label.DisplayName);
                 ToolTip.GetTip(source).Should().BeOfType<string>().Which.Should().StartWith(modelTip);
                 fields[^1].Bounds.Right.Should().BeLessThanOrEqualTo(row.Bounds.Width + 5);
 
                 source.IsDropDownOpen = true;
                 Render(window, frames);
-                for (int index = 0; index < panel.CodexImageSources.Count; index++)
-                {
-                    GenerationOptionViewModel option = panel.CodexImageSources[index];
-                    Control item = source.ContainerFromIndex(index) ?? throw new InvalidOperationException();
-                    bool builtIn = option.Value == LocalCodexImageModel.Id;
-                    item.GetVisualDescendants().OfType<TextBlock>().Select(text => text.Text)
-                        .Should().Equal(builtIn ? "Codex" : "API");
-                    if (option.Value == imageModelId)
-                    {
-                        ToolTip.GetTip(item).Should().Be(modelTip);
-                    }
-                }
-
-                source.IsDropDownOpen.Should().BeTrue();
+                Control item = source.ContainerFromIndex(source.SelectedIndex) ?? throw new InvalidOperationException();
+                item.GetVisualDescendants().OfType<TextBlock>().Select(text => text.Text)
+                    .Should().Contain(panel.SelectedModelChoice?.Label.DisplayName);
+                ToolTip.GetTip(item).Should().Be(modelTip);
+                source.IsDropDownOpen = false;
                 window.Width = CompactPanelWidth;
                 Render(window, frames);
-                source.IsDropDownOpen.Should().BeFalse();
                 Button settings = view.FindControl<Button>("TemperatureButton") ?? throw new InvalidOperationException();
                 settings.IsEffectivelyVisible.Should().BeTrue();
                 settings.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Render(window, frames);
 
-                source.SelectedItem.Should().BeSameAs(panel.SelectedCodexImageSource);
-                panel.SelectedCodexImageSource?.Value.Should().Be(imageModelId);
+                source.SelectedItem.Should().BeSameAs(panel.SelectedModelChoice);
+                panel.SelectedModelChoice?.ApiImageModel?.Id.Should().Be(imageModelId);
                 panel.SelectedQuality.Should().Be("Xhigh");
             }
             finally
@@ -339,7 +330,7 @@ public sealed class NanoBanana2PanelLayoutTests : DesktopControlTestBase
         {
             using UniversalNanoBananaPanelViewModel panel = CreateCodexPanel(TestLocalizationTextProvider.Russian);
             LocalCodexTextModel? textModel = panel.SelectedCodexTextModel;
-            panel.SelectedCodexImageSource = panel.CodexImageSources.Single(source => source.Value == "gpt-image-2-6-flare");
+            panel.SelectedModelChoice = panel.ModelChoices.Single(choice => choice.ApiImageModel?.Id == "gpt-image-2-6-flare");
             panel.SelectedResolution = "2K";
             TestUiFrameScheduler frames = new();
             NanoBanana2PanelView view = new(frames) { DataContext = panel };
@@ -355,9 +346,9 @@ public sealed class NanoBanana2PanelLayoutTests : DesktopControlTestBase
                     Render(window, frames);
                 }
 
-                ComboBox chooser = view.FindControl<ComboBox>("CodexImageSourceSelector")
+                ComboBox chooser = view.FindControl<ComboBox>("ModelComboBox")
                     ?? throw new InvalidOperationException();
-                chooser.SelectedItem.Should().BeSameAs(panel.SelectedCodexImageSource);
+                chooser.SelectedItem.Should().BeSameAs(panel.SelectedModelChoice);
                 ComboBox resolution = view.FindControl<ComboBox>("CodexResolutionComboBox") ?? throw new InvalidOperationException();
                 resolution.IsEffectivelyVisible.Should().BeTrue();
                 resolution.GetVisualAncestors().Should().NotContain(control => control is GenerationOptionSelector);

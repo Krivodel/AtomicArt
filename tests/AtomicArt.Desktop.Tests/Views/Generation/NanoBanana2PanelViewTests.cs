@@ -494,10 +494,10 @@ public sealed class NanoBanana2PanelViewTests : AnimatedGalleryControlTestBase
         {
             using ShownPanelContext context = new(panelWidth, ExpandedPanelHeight);
             RenderOptionsLayout(context);
-            ImageModelOption originalModel = context.ViewModel.SelectedModel
+            GenerationModelChoice originalModel = context.ViewModel.SelectedModelChoice
                 ?? throw new InvalidOperationException("The initial model was not selected.");
-            ImageModelOption qualityModel = context.ViewModel.AvailableModels.Single(model =>
-                model.Id == "openrouter-gpt-image-2-5-sunburst");
+            GenerationModelChoice qualityModel = context.ViewModel.ModelChoices.Single(choice =>
+                choice.Model.Id == "openrouter-gpt-image-2-5-sunburst");
             Grid row = context.View.FindControl<Grid>("GenerationParametersRow")
                 ?? throw new InvalidOperationException("The generation parameters row was not found.");
             ComboBox modelSelector = row.Children.OfType<ComboBox>().First();
@@ -1502,7 +1502,7 @@ public sealed class NanoBanana2PanelViewTests : AnimatedGalleryControlTestBase
             ComboBox aspectRatio = view.FindControl<ComboBox>("AspectRatioComboBox")
                 ?? throw new InvalidOperationException("The aspect ratio dropdown should be available.");
             ComboBox[] dropdowns = view.GetLogicalDescendants().OfType<ComboBox>().ToArray();
-            ComboBox imageModel = dropdowns.Single(dropdown => ReferenceEquals(dropdown.SelectedItem, viewModel.SelectedModel));
+            ComboBox imageModel = dropdowns.Single(dropdown => ReferenceEquals(dropdown.SelectedItem, viewModel.SelectedModelChoice));
             ComboBox textModel = dropdowns.Single(dropdown => ReferenceEquals(dropdown.SelectedItem, model));
             aspectRatio.IsVisible.Should().BeTrue();
             Grid.GetColumn(textModel).Should().BeGreaterThan(Grid.GetColumn(imageModel))
@@ -1533,7 +1533,7 @@ public sealed class NanoBanana2PanelViewTests : AnimatedGalleryControlTestBase
     [Theory]
     [InlineData(640d, false)]
     [InlineData(1600d, true)]
-    public async Task CodexOptions_WhenPanelWidthChanges_CollapseWithoutChangingHeightAndSupportImageSourceSelection(
+    public async Task CodexOptions_WhenPanelWidthChanges_KeepAllCodexModesInTheMainModelList(
         double panelWidth, bool expectedInline)
     {
         await DispatchAsync(() =>
@@ -1544,9 +1544,9 @@ public sealed class NanoBanana2PanelViewTests : AnimatedGalleryControlTestBase
                 imageModelOptionCatalog: catalog, textProvider: new TestLocalizationTextProvider(languages.Russian.Strings));
             LocalCodexTextModel model = new("gpt-6.1-sol", "GPT-6.1-Sol", new[] { "high", "xhigh" }, "xhigh");
             panel.SelectedModel = panel.AvailableModels.Single(option => option.Id == LocalCodexImageModel.Id);
-            panel.SelectedCodexImageSource?.Value.Should().Be(LocalCodexImageModel.Id);
-            panel.CodexImageSources.First().DisplayName.Should().Be("Codex");
-            panel.CodexImageSources.Select(source => source.DisplayName).Should().Contain("API · Flare");
+            GenerationModelChoice builtIn = panel.SelectedModelChoice ?? throw new InvalidOperationException();
+            panel.ModelChoices.TakeLast(3).Select(choice => choice.Label.DisplayName)
+                .Should().Equal("Codex", "Codex API: Sunburst", "Codex API: Flare");
             TestUiFrameScheduler frameScheduler = new();
             NanoBanana2PanelView view = new(frameScheduler) { DataContext = panel };
             Window window = Show(view, 1600d, ExpandedPanelHeight);
@@ -1572,30 +1572,31 @@ public sealed class NanoBanana2PanelViewTests : AnimatedGalleryControlTestBase
                 view.DesiredSize.Height.Should().Be(minimumHeight);
                 GetInlineOptionsHost(view).IsVisible.Should().Be(expectedInline);
                 GetTemperatureButton(view).IsVisible.Should().Be(!expectedInline);
-                panel.SelectedCodexImageSource?.Value.Should().Be(LocalCodexImageModel.Id);
+                panel.SelectedModelChoice.Should().BeSameAs(builtIn);
                 panel.SelectedCodexReasoningEffort?.Value.Should().Be("xhigh");
                 ShowGenerationOptions(view, window);
-                ComboBox selector = view.FindControl<ComboBox>("CodexImageSourceSelector")
-                    ?? throw new InvalidOperationException("The Codex image source selector was not found.");
-                selector.SelectedItem.Should().BeSameAs(panel.SelectedCodexImageSource);
+                ComboBox selector = view.FindControl<ComboBox>("ModelComboBox")
+                    ?? throw new InvalidOperationException("The model selector was not found.");
+                selector.SelectedItem.Should().BeSameAs(builtIn);
                 Control host = expectedInline
                     ? GetInlineOptionsHost(view)
                     : GetTemperaturePopupContent(GetTemperaturePopup(view));
-                AssertContainedByPanel(selector, expectedInline ? row : host);
+                AssertContainedByPanel(selector.GetVisualDescendants().OfType<TextBlock>()
+                    .Single(text => text.IsEffectivelyVisible && text.Text == "Codex"), row);
                 GenerationOptionSelector reasoning = view.FindControl<GenerationOptionSelector>("CodexReasoningSelector")
                     ?? throw new InvalidOperationException("The Codex reasoning selector was not found.");
                 AssertContainedByPanel(reasoning, host);
 
-                selector.SelectedItem = panel.CodexImageSources.Single(source => source.Value == "gpt-image-2-6-flare");
+                selector.SelectedItem = panel.ModelChoices.Single(choice => choice.ApiImageModel?.Id == "gpt-image-2-6-flare");
                 RenderOptionsLayout(window, frameScheduler);
                 ShowGenerationOptions(view, window);
                 panel.IsCodexApi.Should().BeTrue();
                 ComboBox complexity = view.FindControl<ComboBox>("ComplexityComboBox") ?? throw new InvalidOperationException();
                 GetOptionSelector(complexity).ResetIcon.Should().NotBeNull().And.NotBeSameAs(reasoning.ResetIcon);
                 ToolTip.GetTip(selector).Should().BeOfType<string>().Which.Should().Contain("Flare");
-                selector.SelectedItem = panel.CodexImageSources.Single(source => source.Value == LocalCodexImageModel.Id);
+                selector.SelectedItem = builtIn;
 
-                panel.SelectedCodexImageSource?.Value.Should().Be(LocalCodexImageModel.Id);
+                panel.SelectedModelChoice.Should().BeSameAs(builtIn);
                 panel.SelectedCodexTextModel.Should().BeSameAs(model);
                 panel.SelectedCodexReasoningEffort?.Value.Should().Be("xhigh");
 
@@ -1604,8 +1605,8 @@ public sealed class NanoBanana2PanelViewTests : AnimatedGalleryControlTestBase
 
                 GetInlineOptionsHost(view).IsVisible.Should().BeTrue();
                 row.Bounds.Height.Should().Be(rowHeight);
-                view.FindControl<ComboBox>("CodexImageSourceSelector").Should().BeSameAs(selector);
-                panel.SelectedCodexImageSource?.Value.Should().Be(LocalCodexImageModel.Id);
+                view.FindControl<ComboBox>("ModelComboBox").Should().BeSameAs(selector);
+                panel.SelectedModelChoice.Should().BeSameAs(builtIn);
                 ToolTip.GetTip(selector).Should().BeOfType<string>().Which.Should().NotContain("Flare");
             }
             finally

@@ -45,8 +45,7 @@ public sealed class UniversalNanoBananaPanelViewModelTests
         RecordingGenerationPanelStateService state = new();
         using UniversalNanoBananaPanelViewModel panel = CreateViewModel(
             imageModelOptionCatalog: catalog, dispatcher: dispatcher, secretStore: secrets, generationPanelStateService: state);
-        panel.SelectedModel = GetModel(panel, LocalCodexImageModel.Id);
-        panel.SelectedCodexImageSource = panel.CodexImageSources.Single(source => source.Value == imageModelId);
+        panel.SelectedModelChoice = panel.ModelChoices.Single(choice => choice.ApiImageModel?.Id == imageModelId);
         panel.SelectedResolution = "2K";
         panel.SelectedQuality = "Xhigh";
         panel.SelectedComplexity = "Low";
@@ -67,11 +66,53 @@ public sealed class UniversalNanoBananaPanelViewModelTests
         run.Request.Resolution.Should().Be("2K");
         state.SavedStates.Last().CodexImageModelId.Should().Be(imageModelId);
 
-        panel.SelectedCodexImageSource = panel.CodexImageSources.Single(source => source.Value == LocalCodexImageModel.Id);
+        panel.SelectedModel = GetModel(panel, LocalCodexImageModel.Id);
 
         panel.IsCodexApi.Should().BeFalse();
         panel.SupportsQuality.Should().BeFalse();
         panel.AdditionalOptions.Should().BeEmpty();
+        panel.SelectedResolution.Should().Be(LocalCodexImageModel.Automatic);
+    }
+
+    [Theory]
+    [InlineData("gpt-image-2-6-sunburst", "Codex API: Sunburst")]
+    [InlineData("gpt-image-2-6-flare", "Codex API: Flare")]
+    public void ModelChoices_WithOneDirectModel_KeepsFullCodexApiNameAndSeparateDirectChoice(string imageModelId, string label)
+    {
+        ImageModelOptionCatalog catalog = new(new LocalCodexSettings());
+        GenerationModelCatalogDto models = ApiModelMetadataTestCatalog.LoadCatalog();
+        catalog.Initialize(new GenerationModelCatalogDto(models.Models.Where(model => model.Id == imageModelId).ToArray()));
+
+        using UniversalNanoBananaPanelViewModel panel = CreateViewModel(imageModelOptionCatalog: catalog);
+
+        panel.ModelChoices.Select(choice => choice.Label.DisplayName).Should()
+            .Equal(panel.AvailableModels.First().DisplayName, "Codex", label);
+        panel.ModelChoices[0].Model.Id.Should().Be(imageModelId);
+        panel.ModelChoices[0].ApiImageModel.Should().BeNull();
+        panel.ModelChoices[2].Model.Id.Should().Be(LocalCodexImageModel.Id);
+        panel.ModelChoices[2].ApiImageModel?.Id.Should().Be(imageModelId);
+    }
+
+    [Fact]
+    public void ModelChoices_WhenVisibleModelsChange_PreservesSelectedApiOrReturnsToBuiltInCodex()
+    {
+        GenerationModelVisibilityService visibility = new();
+        using UniversalNanoBananaPanelViewModel panel = CreateViewModel(
+            imageModelOptionCatalog: LocalCodexTestFactory.CreateCatalog(), visibility: visibility);
+        panel.SelectedModelChoice = panel.ModelChoices.Single(choice => choice.ApiImageModel?.Id == "gpt-image-2-6-flare");
+        panel.SelectedResolution = "4K";
+
+        visibility.SetVisibleModelIds(["gpt-image-2-6-flare"]);
+
+        panel.ModelChoices.TakeLast(2).Select(choice => choice.Label.DisplayName).Should().Equal("Codex", "Codex API: Flare");
+        panel.SelectedModelChoice.Should().BeSameAs(panel.ModelChoices.Last());
+        panel.SelectedResolution.Should().Be("4K");
+
+        visibility.SetVisibleModelIds(["gpt-image-2-6-sunburst"]);
+
+        panel.ModelId.Should().Be(LocalCodexImageModel.Id);
+        panel.IsCodexApi.Should().BeFalse();
+        panel.SelectedModelChoice?.Label.DisplayName.Should().Be("Codex");
         panel.SelectedResolution.Should().Be(LocalCodexImageModel.Automatic);
     }
 
@@ -90,6 +131,7 @@ public sealed class UniversalNanoBananaPanelViewModelTests
 
         catalog.IsLoaded.Should().BeFalse();
         viewModel.IsLocalCodexSelected.Should().BeTrue();
+        viewModel.ModelChoices.Should().ContainSingle().Which.Label.DisplayName.Should().Be("Codex");
         viewModel.GenerateCommand.CanExecute(null).Should().BeTrue();
     }
 
@@ -162,7 +204,8 @@ public sealed class UniversalNanoBananaPanelViewModelTests
 
         await panel.RestoreStateAsync(CancellationToken.None);
 
-        panel.SelectedCodexImageSource?.Value.Should().Be(expected);
+        panel.ModelId.Should().Be(LocalCodexImageModel.Id);
+        (panel.SelectedModelChoice?.ApiImageModel?.Id ?? panel.ModelId).Should().Be(expected);
         panel.SelectedResolution.Should().Be(expected == LocalCodexImageModel.Id ? LocalCodexImageModel.Automatic : "2K");
     }
 
@@ -245,7 +288,8 @@ public sealed class UniversalNanoBananaPanelViewModelTests
 
         panel.SelectedCodexTextModel.Should().Be(savedModelId is null ? first : second);
         (panel.SelectedCodexReasoningEffort?.Value).Should().Be(expectedEffort);
-        panel.SelectedCodexImageSource?.Value.Should().Be(savedSource ?? LocalCodexImageModel.Id);
+        panel.ModelId.Should().Be(LocalCodexImageModel.Id);
+        panel.SelectedModelChoice?.ApiImageModel?.Id.Should().Be(savedSource);
     }
 
     [Fact]
@@ -2582,7 +2626,8 @@ public sealed class UniversalNanoBananaPanelViewModelTests
         IUiThreadDispatcher? uiThreadDispatcher = null,
         bool initializeCatalog = true,
         LocalCodexSettings? localCodexSettings = null,
-        ILocalizationTextProvider? textProvider = null)
+        ILocalizationTextProvider? textProvider = null,
+        GenerationModelVisibilityService? visibility = null)
     {
         ILocalizationTextProvider localization = textProvider ?? TestLocalizationTextProvider.Default;
         IImageGenerationApiClient generationApiClient = apiClient ?? new SuccessfulImageGenerationApiClient();
@@ -2603,7 +2648,7 @@ public sealed class UniversalNanoBananaPanelViewModelTests
             imageModelOptionCatalog ?? CreateImageModelOptionCatalog(initializeCatalog),
             apiEndpointService ?? TestApiEndpointServiceFactory.Create(),
             uiThreadDispatcher ?? new ImmediateUiThreadDispatcher(),
-            new UniversalNanoBananaPanelModelScope(localCodex: localCodexSettings),
+            new UniversalNanoBananaPanelModelScope(visibility, localCodexSettings),
             new NanoBanana2AttachmentsViewModel(
                 attachmentValidator,
                 attachmentPreparationService ?? new PassThroughAttachedImagePreparationService(),

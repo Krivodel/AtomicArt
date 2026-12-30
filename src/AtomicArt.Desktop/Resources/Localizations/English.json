@@ -164,9 +164,8 @@
       },
       "CodexImage": {
         "Label": "Image generation",
-        "BuiltIn": "Codex",
-        "Sunburst": "API · Sunburst",
-        "Flare": "API · Flare"
+        "Sunburst": "Codex API: Sunburst",
+        "Flare": "Codex API: Flare"
       },
       "Thinking": {
         "Label": "Thinking level",

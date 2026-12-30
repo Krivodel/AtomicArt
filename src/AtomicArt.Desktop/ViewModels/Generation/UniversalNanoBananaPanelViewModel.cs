@@ -29,7 +29,11 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
     IRecipient<LocalizationChangedMessage>,
     IDisposable
 {
-    public ReadOnlyObservableCollection<ImageModelOption> AvailableModels { get; }
+    public IReadOnlyList<ImageModelOption> AvailableModels { get; private set; } = [];
+    public IReadOnlyList<GenerationModelChoice> ModelChoices { get; private set; } = [];
+    public string ModelDescription => SelectedModelChoice?.Label.Description is { } description
+        ? $"{description}{Environment.NewLine}{_textProvider.Get(ToolTipLocalizationKeys.Generation.CodexImage)}"
+        : _textProvider.Get(ToolTipLocalizationKeys.Generation.Model);
     public ReadOnlyObservableCollection<GenerationOptionViewModel> AspectRatioOptions { get; }
     public IReadOnlyList<string> AspectRatios => ImageOptionsModel?.AspectRatios ?? [];
     public IReadOnlyList<string> Resolutions => ImageOptionsModel?.Resolutions ?? [];
@@ -79,12 +83,23 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
         && (IsLocalCodexSelected || (_imageModelOptionCatalog.IsLoaded && !IsCatalogLoading));
     public ImageModelOption? SelectedModel
     {
-        get => _selectedModel;
+        get => SelectedModelChoice?.Model;
+        set => SelectModel(value);
+    }
+    public GenerationModelChoice? SelectedModelChoice
+    {
+        get => _selectedModelChoice;
         set
         {
-            if (SetProperty(ref _selectedModel, value))
+            if (value is null && ModelChoices.Count > 0)
             {
-                OnSelectedModelChanged(value);
+                return;
+            }
+
+            if (SetProperty(ref _selectedModelChoice, value))
+            {
+                OnPropertyChanged(nameof(SelectedModel));
+                OnSelectedModelChanged(value?.Model);
             }
         }
     }
@@ -144,11 +159,10 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
     private readonly ILocalizationTextProvider _textProvider;
     private readonly NanoBanana2PanelTextFormatter _textFormatter;
     private readonly CancellationTokenSource _disposeCancellationSource = new();
-    private readonly ObservableCollection<ImageModelOption> _availableModels = [];
     private readonly ObservableCollection<GenerationOptionViewModel> _aspectRatioOptions = [];
     private readonly TimeSpan _promptStateSaveDelay;
     private string? _rememberedThinkingLevelValue;
-    private ImageModelOption? _selectedModel;
+    private GenerationModelChoice? _selectedModelChoice;
     private GenerationOptionViewModel? _selectedAspectRatioOption;
     private CancellationTokenSource? _promptStateSaveCancellation;
     private CancellationTokenSource? _catalogReloadCancellation;
@@ -235,7 +249,6 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
         _imageModelOptionCatalog = imageModelOptionCatalog;
         _apiEndpointService = apiEndpointService;
         _uiThreadDispatcher = uiThreadDispatcher;
-        AvailableModels = new ReadOnlyObservableCollection<ImageModelOption>(_availableModels);
         AspectRatioOptions =
             new ReadOnlyObservableCollection<GenerationOptionViewModel>(
                 _aspectRatioOptions);
@@ -311,9 +324,9 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
 
         try
         {
-            SelectedModel = model;
-
             GenerationRequestSettings? settings = preset.RequestSettings;
+            SelectModel(model, settings?.GetString(LocalCodexTurnOptions.ImageSourceParameter));
+
             if (IsLocalCodexSelected)
             {
                 ApplyCodexPreset(settings);
@@ -378,7 +391,7 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
 
         Quote.RefreshLocalization();
         OnPropertyChanged(nameof(TemperatureText));
-        OnPropertyChanged(nameof(CodexImageSourceDescription));
+        OnPropertyChanged(nameof(ModelDescription));
         OnPropertyChanged(nameof(AttachmentCounterText));
 
         foreach (GenerationModelParameterViewModel option in AdditionalOptions)
@@ -392,7 +405,7 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
         }
 
         foreach (GenerationOptionViewModel option in QualityLevels.Concat(ComplexityLevels)
-            .Concat(CodexReasoningEfforts).Concat(CodexImageSources))
+            .Concat(CodexReasoningEfforts).Concat(ModelChoices.Select(choice => choice.Label)))
         {
             option.RefreshLocalization();
         }
@@ -1220,16 +1233,11 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
         ArgumentNullException.ThrowIfNull(models);
 
         string? selectedModelId = preserveSelection ? SelectedModel?.Id : null;
-        _availableModels.Clear();
-
-        IReadOnlyList<ImageModelOption> supportedModels = models
-            .Where(_modelScope.SupportsModel)
-            .ToList();
-
-        foreach (ImageModelOption model in supportedModels)
-        {
-            _availableModels.Add(model);
-        }
+        string? selectedApiId = preserveSelection ? CodexApiImageModel?.Id : null;
+        AvailableModels = models.Where(_modelScope.SupportsModel).ToArray();
+        ModelChoices = CreateModelChoices();
+        OnPropertyChanged(nameof(AvailableModels));
+        OnPropertyChanged(nameof(ModelChoices));
 
         bool wasPanelStateSaveSuppressed = _suppressPanelStateSave;
         bool wasSelectionValueResetNotificationsSuppressed = _suppressSelectionValueResetNotifications;
@@ -1238,11 +1246,11 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
 
         try
         {
-            UpdateCodexImageSources();
-            SelectedModel = supportedModels.Count > 0
-                ? supportedModels.FirstOrDefault(model => model.Id == selectedModelId)
-                    ?? GenerationPanelOptionDefaults.GetDefaultModel(supportedModels)
+            ImageModelOption? model = AvailableModels.Count > 0
+                ? AvailableModels.FirstOrDefault(option => option.Id == selectedModelId)
+                    ?? GenerationPanelOptionDefaults.GetDefaultModel(AvailableModels)
                 : null;
+            SelectModel(model, selectedApiId);
         }
         finally
         {
@@ -1309,8 +1317,7 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
         {
             _rememberedThinkingLevelValue = state.ThinkingLevel;
             RestoreCodexSelection(state.CodexTextModelId, state.CodexReasoningEffort);
-            RestoreCodexImageSource(state.CodexImageModelId);
-            SelectedModel = selectedModel;
+            SelectModel(selectedModel, state.CodexImageModelId);
             SelectedQuality = ResolveQuality(state.Quality);
             SelectedComplexity = ResolveComplexity(state.Complexity);
             ApplyAdditionalParameterValues(state.AdditionalParameters);
@@ -1445,7 +1452,7 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
                 ?? _rememberedThinkingLevelValue,
             CodexTextModelId = _savedCodexModelId,
             CodexReasoningEffort = _savedCodexEffort,
-            CodexImageModelId = SelectedCodexImageSource?.Value,
+            CodexImageModelId = CodexApiImageModel?.Id,
             GenerationCount = GenerationCount,
             Prompt = Prompt,
             Attachments = _attachmentsViewModel.GetAttachmentStates()
@@ -1586,8 +1593,7 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
         OnPropertyChanged(nameof(DisplayName));
         OnPropertyChanged(nameof(IsLocalCodexSelected));
         OnPropertyChanged(nameof(IsCodexApi));
-        OnPropertyChanged(nameof(CodexImageSourceDescription));
-        OnPropertyChanged(nameof(HasCodexImageChoice));
+        OnPropertyChanged(nameof(ModelDescription));
         OnPropertyChanged(nameof(AspectRatios));
         OnPropertyChanged(nameof(AspectRatioOptions));
         OnPropertyChanged(nameof(Resolutions));
@@ -1661,6 +1667,49 @@ public sealed partial class UniversalNanoBananaPanelViewModel :
         {
             input.Dispose();
         }
+    }
+
+    private IReadOnlyList<GenerationModelChoice> CreateModelChoices()
+    {
+        List<GenerationModelChoice> choices = AvailableModels.Select(CreateModelChoice).ToList();
+        ImageModelOption? codex = AvailableModels.FirstOrDefault(model => LocalCodexImageModel.Matches(model.Id));
+        if (codex is null)
+        {
+            return choices;
+        }
+
+        foreach (ImageModelOption source in AvailableModels.OrderByDescending(
+            model => model.ProviderModelId == GenerationProviderModelIds.DirectGptImage26Sunburst))
+        {
+            if (LocalCodexImageModel.GetImageSourceKeys(source) is { } keys)
+            {
+                choices.Add(new GenerationModelChoice(codex, source,
+                    new GenerationOptionViewModel(source.Id, keys.Label, _textProvider, keys.ToolTip)));
+            }
+        }
+
+        return choices;
+    }
+
+    private GenerationModelChoice CreateModelChoice(ImageModelOption model)
+    {
+        return new GenerationModelChoice(
+            model, null, new GenerationOptionViewModel(model.DisplayName, null, _textProvider));
+    }
+
+    private void SelectModel(ImageModelOption? model, string? apiImageModelId = null)
+    {
+        if (model is null)
+        {
+            SelectedModelChoice = null;
+            return;
+        }
+
+        GenerationModelChoice? apiChoice = LocalCodexImageModel.Matches(model.Id) && apiImageModelId is not null
+            ? ModelChoices.FirstOrDefault(choice => choice.ApiImageModel?.Id == apiImageModelId)
+            : null;
+        SelectedModelChoice = apiChoice ?? ModelChoices.FirstOrDefault(choice => choice.Model == model)
+            ?? CreateModelChoice(model);
     }
 
     private void OnSelectedModelChanged(ImageModelOption? value)

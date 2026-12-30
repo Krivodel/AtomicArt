@@ -1,7 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 
 using AtomicArt.Contracts.Generation;
-using AtomicArt.Desktop.Resources;
 using AtomicArt.Desktop.Services;
 using AtomicArt.Desktop.Services.Generation;
 using AtomicArt.Desktop.Services.Generation.LocalCodex;
@@ -10,24 +9,9 @@ namespace AtomicArt.Desktop.ViewModels.Generation;
 
 public sealed partial class UniversalNanoBananaPanelViewModel
 {
-    public IReadOnlyList<GenerationOptionViewModel> CodexImageSources { get; private set; } = [];
     public bool IsCodexApi => CodexApiImageModel is not null;
-    public bool HasCodexImageChoice => IsLocalCodexSelected && CodexImageSources.Count > 1;
 
-    public string CodexImageSourceDescription
-    {
-        get
-        {
-            string description = _textProvider.Get(ToolTipLocalizationKeys.Generation.CodexImage);
-            return SelectedCodexImageSource?.Description is { } model
-                ? $"{model}{Environment.NewLine}{description}"
-                : description;
-        }
-    }
-
-    private ImageModelOption? CodexApiImageModel =>
-        LocalCodexImageModel.ResolveApiModel(SelectedModel, SelectedCodexImageSource?.Value, AvailableModels);
-
+    private ImageModelOption? CodexApiImageModel => SelectedModelChoice?.ApiImageModel;
     private ImageModelOption? ImageOptionsModel => CodexApiImageModel ?? SelectedModel;
 
     private readonly LocalCodexAppServer? _codexAppServer;
@@ -50,9 +34,6 @@ public sealed partial class UniversalNanoBananaPanelViewModel
 
     [ObservableProperty]
     private GenerationOptionViewModel? _selectedCodexReasoningEffort;
-
-    [ObservableProperty]
-    private GenerationOptionViewModel? _selectedCodexImageSource;
 
     private void EnsureCodexModelsLoaded()
     {
@@ -165,26 +146,6 @@ public sealed partial class UniversalNanoBananaPanelViewModel
             : null;
     }
 
-    private void UpdateCodexImageSources()
-    {
-        string? selectedId = SelectedCodexImageSource?.Value;
-        CodexImageSources = AvailableModels
-            .Select(model => LocalCodexImageModel.GetImageSourceKeys(model) is { } keys
-                ? new GenerationOptionViewModel(model.Id, keys.Label, _textProvider, keys.ToolTip)
-                : null)
-            .OfType<GenerationOptionViewModel>()
-            .OrderByDescending(option => LocalCodexImageModel.Matches(option.Value))
-            .ToArray();
-        OnPropertyChanged(nameof(CodexImageSources));
-        RestoreCodexImageSource(selectedId);
-    }
-
-    private void RestoreCodexImageSource(string? imageModelId)
-    {
-        SelectedCodexImageSource = CodexImageSources.FirstOrDefault(option => option.Value == imageModelId)
-            ?? CodexImageSources.FirstOrDefault(option => LocalCodexImageModel.Matches(option.Value));
-    }
-
     private void RestoreCodexSelection(string? modelId, string? effort)
     {
         _savedCodexModelId = modelId;
@@ -194,8 +155,6 @@ public sealed partial class UniversalNanoBananaPanelViewModel
 
     private void ApplyCodexPreset(GenerationRequestSettings? settings)
     {
-        RestoreCodexImageSource(settings?.GetString(LocalCodexTurnOptions.ImageSourceParameter));
-
         if (settings?.CodexTextModelId is not { } modelId)
         {
             return;
@@ -242,14 +201,6 @@ public sealed partial class UniversalNanoBananaPanelViewModel
         {
             _savedCodexEffort = value == GetDefaultCodexReasoningEffort() ? null : value.Value;
             SchedulePanelStateSave(nameof(OnSelectedCodexReasoningEffortChanged));
-        }
-    }
-
-    partial void OnSelectedCodexImageSourceChanged(GenerationOptionViewModel? value)
-    {
-        if (IsLocalCodexSelected && value is not null)
-        {
-            RefreshImageOptions();
         }
     }
 }

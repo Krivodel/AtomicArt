@@ -50,14 +50,13 @@ internal static class LocalCodexImageModel
 
     internal static bool IsApiImageSource(ImageModelOption model)
     {
-        return model.Provider == GenerationProviderIds.OpenAI && GetImageSourceKeys(model) is not null;
+        return GetImageSourceKeys(model) is not null;
     }
 
-    internal static (string Label, string? ToolTip)? GetImageSourceKeys(ImageModelOption model)
+    internal static (string Label, string ToolTip)? GetImageSourceKeys(ImageModelOption model)
     {
         return (model.Provider, model.ProviderModelId) switch
         {
-            (Id, Id) => (GenerationUiLocalizationKeys.CodexImage.BuiltIn, null),
             (GenerationProviderIds.OpenAI, GenerationProviderModelIds.DirectGptImage26Sunburst) =>
                 (GenerationUiLocalizationKeys.CodexImage.Sunburst, ToolTipLocalizationKeys.Generation.CodexImageSunburst),
             (GenerationProviderIds.OpenAI, GenerationProviderModelIds.DirectGptImage26Flare) =>
