@@ -116,9 +116,33 @@
                 Value="Horizontal" />
     </Style>
 
-    <Style Selector="StackPanel.generation-advanced-options.inline ComboBox">
+    <Style Selector="Grid.generation-parameters > ComboBox,
+                     StackPanel.generation-advanced-options.inline ComboBox,
+                     StackPanel.generation-advanced-options #CodexReasoningSelector ComboBox">
         <Setter Property="MinWidth"
                 Value="{StaticResource GenerationOptionComboMinWidth}" />
+    </Style>
+
+    <Style Selector="Grid.generation-parameters > ComboBox#ModelComboBox">
+        <Setter Property="MinWidth"
+                Value="{StaticResource GenerationModelComboMinWidth}" />
+    </Style>
+
+    <Style Selector="Grid.generation-parameters > ComboBox#GenerationCountComboBox">
+        <Setter Property="MinWidth"
+                Value="80" />
+    </Style>
+
+    <Style Selector="Grid.generation-parameters.compact > ComboBox,
+                     StackPanel.generation-advanced-options.inline.compact ComboBox">
+        <Setter Property="MinWidth"
+                Value="64" />
+    </Style>
+
+    <Style Selector="Grid.generation-parameters.compact > ComboBox /template/ ToggleButton#toggle,
+                     StackPanel.generation-advanced-options.inline.compact ComboBox /template/ ToggleButton#toggle">
+        <Setter Property="Padding"
+                Value="0,5,12,5" />
     </Style>
 
     <Style Selector="StackPanel.generation-advanced-options.inline Slider">

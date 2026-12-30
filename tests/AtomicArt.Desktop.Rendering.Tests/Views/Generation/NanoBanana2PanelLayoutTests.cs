@@ -98,6 +98,82 @@ public sealed class NanoBanana2PanelLayoutTests : DesktopControlTestBase
         });
     }
 
+    [Theory]
+    [InlineData(1d)]
+    [InlineData(1.1d)]
+    public async Task GenerationOptions_WhenNarrowingRow_ShrinksFieldsBeforeCollapsingAndRestoresWidths(double scale)
+    {
+        await DispatchAsync(typeof(NanoBanana2PanelLayoutTests), () =>
+        {
+            using UniversalNanoBananaPanelViewModel panel = CreateCodexPanel(TestLocalizationTextProvider.Russian);
+            panel.SelectedModelChoice = panel.ModelChoices.Single(choice => choice.ApiImageModel?.Id == "gpt-image-2-6-sunburst");
+            TestUiFrameScheduler frames = new();
+            NanoBanana2PanelView view = new(frames) { DataContext = panel };
+            Window window = Show(CreateScaledPanel(view, scale), 1840 * scale, PanelHeight * scale);
+
+            try
+            {
+                Render(window, frames);
+                Grid row = view.FindControl<Grid>("GenerationParametersRow") ?? throw new InvalidOperationException();
+                Button settings = view.FindControl<Button>("TemperatureButton") ?? throw new InvalidOperationException();
+                ComboBox[] fields = GetVisibleFields(row);
+                fields.Should().HaveCount(9);
+                double[] widths = fields.Select(field => field.Bounds.Width).ToArray();
+
+                window.Width -= (GetFreeRowWidth(row) + 40) * scale;
+                Render(window, frames);
+                double[] intermediate = fields.Select(field => field.Bounds.Width).ToArray();
+
+                window.Width -= 60 * scale;
+                Render(window, frames);
+
+                settings.IsEffectivelyVisible.Should().BeFalse();
+                GetFreeRowWidth(row).Should().BeInRange(-1d, 2d);
+                for (int i = 0; i < fields.Length; i++)
+                {
+                    ComboBox field = fields[i];
+                    field.IsEffectivelyVisible.Should().BeTrue();
+                    intermediate[i].Should().BeLessThan(widths[i], "field {0} should start shrinking", field.SelectedItem);
+                    field.Bounds.Width.Should().BeLessThan(intermediate[i], "field {0} should keep shrinking", field.SelectedItem);
+                    field.GetVisualDescendants().OfType<TextBlock>().Where(text => text.IsEffectivelyVisible)
+                        .Should().OnlyContain(text => !text.TextLayout.TextLines.Any(line => line.HasCollapsed));
+                }
+
+                window.Width += 60 * scale;
+                double intermediateWidth = window.Width;
+                Render(window, frames);
+                fields.Select(field => field.Bounds.Width).Should().Equal(intermediate);
+
+                window.Width -= 110 * scale;
+                Render(window, frames);
+                settings.IsEffectivelyVisible.Should().BeFalse();
+
+                GenerationModelParameterViewModel background = panel.AdditionalOptions.Single();
+                GenerationOptionViewModel original = background.SelectedOption;
+                background.ApplyValue("opaque");
+                Render(window, frames);
+                settings.IsEffectivelyVisible.Should().BeTrue();
+
+                background.SelectedOption = original;
+                window.Width = CompactPanelWidth * scale;
+                Render(window, frames);
+                settings.IsEffectivelyVisible.Should().BeTrue();
+
+                window.Width = intermediateWidth;
+                Render(window, frames);
+                GetVisibleFields(row).Select(field => field.Bounds.Width).Should().Equal(intermediate);
+
+                window.Width = 1840 * scale;
+                Render(window, frames);
+                GetVisibleFields(row).Select(field => field.Bounds.Width).Should().Equal(widths);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
     [Fact]
     public async Task CodexOptions_WhenLabelsFinishLoadingAfterFirstLayout_ShowInlineWithoutResizing()
     {
@@ -279,10 +355,7 @@ public sealed class NanoBanana2PanelLayoutTests : DesktopControlTestBase
                 window.Width = 1840;
                 Render(window, frames);
 
-                ComboBox[] fields = row.GetVisualDescendants().OfType<ComboBox>()
-                    .Where(field => field.IsEffectivelyVisible)
-                    .OrderBy(field => field.TranslatePoint(default, row)?.X)
-                    .ToArray();
+                ComboBox[] fields = GetVisibleFields(row);
                 fields.Select(field => field.SelectedItem).Should().Equal(
                     panel.SelectedModelChoice, panel.SelectedCodexTextModel,
                     panel.SelectedAspectRatioOption, panel.SelectedResolution, panel.SelectedCodexReasoningEffort,
@@ -442,6 +515,20 @@ public sealed class NanoBanana2PanelLayoutTests : DesktopControlTestBase
         panel.SelectedCodexTextModel = model;
 
         return panel;
+    }
+
+    private static double GetFreeRowWidth(Grid row)
+    {
+        ComboBox count = row.Children.OfType<ComboBox>().Single(field => field.Name == "GenerationCountComboBox");
+        return row.ColumnDefinitions[Grid.GetColumn(count)].ActualWidth - count.DesiredSize.Width;
+    }
+
+    private static ComboBox[] GetVisibleFields(Grid row)
+    {
+        return row.GetVisualDescendants().OfType<ComboBox>()
+            .Where(field => field.IsEffectivelyVisible)
+            .OrderBy(field => field.TranslatePoint(default, row)?.X)
+            .ToArray();
     }
 
     private static LayoutTransformControl CreateScaledPanel(NanoBanana2PanelView view, double uiScale)

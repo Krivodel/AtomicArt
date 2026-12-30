@@ -17,6 +17,7 @@ namespace AtomicArt.Desktop.Views.Generation;
 
 internal sealed class GenerationOptionsLayoutController
 {
+    private const string CompactClass = "compact";
     private const string InlineClass = "inline";
     private const int TransitionDurationMilliseconds = 180;
 
@@ -25,6 +26,7 @@ internal sealed class GenerationOptionsLayoutController
     private static readonly CubicEaseInOut TransitionEasing = new();
     private static readonly Size UnconstrainedSize = new(double.PositiveInfinity, double.PositiveInfinity);
 
+    private readonly GenerationParameterWidths _fieldWidths = new();
     private readonly Grid _parameterRow;
     private readonly ComboBox _modelSelector;
     private readonly Grid _optionsSlot;
@@ -47,6 +49,8 @@ internal sealed class GenerationOptionsLayoutController
     private bool _showInline;
     private bool _isPresented = true;
     private double _progress;
+    private double _regularWidth;
+    private double _compactWidth;
     private double _inlineWidth;
     private double _availableWidth;
 
@@ -101,6 +105,7 @@ internal sealed class GenerationOptionsLayoutController
         _parameterRow.SizeChanged += OnParameterRowSizeChanged;
         _parameterRow.DataContextChanged += OnDataContextChanged;
         _parameterRow.Loaded += OnParameterRowLoaded;
+        _optionsPanel.AddHandler(SelectingItemsControl.SelectionChangedEvent, OnOptionSelectionChanged);
         topLevel.LayoutUpdated += OnLayoutUpdated;
         UpdateDataContext();
     }
@@ -111,6 +116,7 @@ internal sealed class GenerationOptionsLayoutController
         _parameterRow.SizeChanged -= OnParameterRowSizeChanged;
         _parameterRow.DataContextChanged -= OnDataContextChanged;
         _parameterRow.Loaded -= OnParameterRowLoaded;
+        _optionsPanel.RemoveHandler(SelectingItemsControl.SelectionChangedEvent, OnOptionSelectionChanged);
 
         if (_topLevel is not null)
         {
@@ -122,6 +128,7 @@ internal sealed class GenerationOptionsLayoutController
         _layoutCommitOperation?.Abort();
         _layoutCommitOperation = null;
         UnsubscribeViewModel();
+        _fieldWidths.Reset();
         CompleteTransition();
         _ownedFrameScheduler?.Dispose();
         _ownedFrameScheduler = null;
@@ -151,6 +158,7 @@ internal sealed class GenerationOptionsLayoutController
     {
         UnsubscribeViewModel();
         _hasLayout = false;
+        _regularWidth = 0d;
         _optionsPanel.DataContext = _parameterRow.DataContext;
         _viewModel = _parameterRow.DataContext as INotifyPropertyChanged;
 
@@ -196,45 +204,25 @@ internal sealed class GenerationOptionsLayoutController
 
         if (hasOptions)
         {
+            bool wasCompact = _optionsPanel.Classes.Contains(CompactClass);
             _optionsPanel.Classes.Set(InlineClass, true);
             _optionsPanel.Width = double.NaN;
-            if (RequiresOffscreenMeasurement)
+
+            showInline = FitParameters();
+
+            if (showInline)
             {
-                LayoutHelper.InvalidateSelfAndChildrenMeasure(_optionsPanel);
+                _inlineWidth = _optionsPanel.DesiredSize.Width;
             }
-
-            _optionsPanel.Measure(UnconstrainedSize);
-            _inlineWidth = _optionsPanel.DesiredSize.Width;
-            double fixedWidth = _optionsSlot.Margin.Left + _optionsSlot.Margin.Right;
-            double flexibleWidth = 0d;
-
-            foreach (Control child in _parameterRow.Children)
+            else if (_inlineHost.Content is not null)
             {
-                if (!child.IsVisible
-                    || ReferenceEquals(child, _modelSelector)
-                    || ReferenceEquals(child, _optionsSlot)
-                    || child is Popup)
-                {
-                    continue;
-                }
-
-                child.Measure(UnconstrainedSize);
-                fixedWidth += child.DesiredSize.Width;
-                if (_parameterRow.ColumnDefinitions[Grid.GetColumn(child)].Width.IsStar)
-                {
-                    flexibleWidth += Math.Max(0d, child.DesiredSize.Width - child.MinWidth - child.Margin.Left - child.Margin.Right);
-                }
+                _optionsPanel.Classes.Set(CompactClass, wasCompact);
             }
-
-            double remainingWidth = _parameterRow.Bounds.Width - fixedWidth;
-            _modelSelector.MaxWidth = Math.Max(_modelSelector.MinWidth,
-                remainingWidth + flexibleWidth - _settingsButton.Width - _modelSelector.Margin.Left - _modelSelector.Margin.Right);
-            _modelSelector.Measure(UnconstrainedSize);
-            _availableWidth = Math.Max(_settingsButton.Width, remainingWidth - _modelSelector.DesiredSize.Width);
-            showInline = _inlineWidth <= _availableWidth;
         }
         else
         {
+            _fieldWidths.Reset();
+            _parameterRow.Classes.Remove(CompactClass);
             _modelSelector.MaxWidth = double.PositiveInfinity;
         }
 
@@ -248,6 +236,11 @@ internal sealed class GenerationOptionsLayoutController
                 _closePopup();
                 _flyoutPanel.Child = null;
                 _inlineHost.Content = _optionsPanel;
+                if (!_fieldWidths.IsEmpty)
+                {
+                    _regularWidth = 0d;
+                    ScheduleUpdate();
+                }
             }
 
             _inlineHost.IsVisible = true;
@@ -314,6 +307,89 @@ internal sealed class GenerationOptionsLayoutController
         }
     }
 
+    private bool FitParameters()
+    {
+        double width = _parameterRow.Bounds.Width;
+        if (_regularWidth > 0d && width < _compactWidth)
+        {
+            _fieldWidths.Reset();
+            MeasureParameters(true);
+            return false;
+        }
+
+        if (_fieldWidths.IsEmpty || width >= _regularWidth)
+        {
+            _fieldWidths.Reset();
+            _regularWidth = MeasureParameters(false);
+            if (width >= _regularWidth)
+            {
+                _compactWidth = 0d;
+                return true;
+            }
+
+            _fieldWidths.Capture(_parameterRow, _optionsSlot, _optionsPanel);
+            _compactWidth = MeasureParameters(true);
+            if (width < _compactWidth)
+            {
+                _fieldWidths.Reset();
+                return false;
+            }
+
+            _fieldWidths.MeasureCompactWidths();
+        }
+
+        _fieldWidths.Distribute(width - _compactWidth);
+        MeasureParameters(true);
+        return true;
+    }
+
+    private double MeasureParameters(bool compact)
+    {
+        bool rowChanged = _parameterRow.Classes.Contains(CompactClass) != compact;
+        bool optionsChanged = _optionsPanel.Classes.Contains(CompactClass) != compact;
+        _parameterRow.Classes.Set(CompactClass, compact);
+        _optionsPanel.Classes.Set(CompactClass, compact);
+
+        double optionsWidth = MeasureWidth(_optionsPanel, RequiresOffscreenMeasurement || optionsChanged);
+        double fixedWidth = _optionsSlot.Margin.Left + _optionsSlot.Margin.Right;
+        double flexibleWidth = 0d;
+
+        foreach (Control child in _parameterRow.Children)
+        {
+            if (!child.IsVisible
+                || ReferenceEquals(child, _modelSelector)
+                || ReferenceEquals(child, _optionsSlot)
+                || child is Popup)
+            {
+                continue;
+            }
+
+            fixedWidth += MeasureWidth(child, rowChanged);
+            if (_parameterRow.ColumnDefinitions[Grid.GetColumn(child)].Width.IsStar)
+            {
+                flexibleWidth += Math.Max(0d, child.DesiredSize.Width - child.MinWidth - child.Margin.Left - child.Margin.Right);
+            }
+        }
+
+        double remainingWidth = _parameterRow.Bounds.Width - fixedWidth;
+        _modelSelector.MaxWidth = Math.Max(_modelSelector.MinWidth,
+            remainingWidth + flexibleWidth - _settingsButton.Width - _modelSelector.Margin.Left - _modelSelector.Margin.Right);
+        double modelWidth = MeasureWidth(_modelSelector, rowChanged);
+        _availableWidth = Math.Max(_settingsButton.Width, remainingWidth - modelWidth);
+        return fixedWidth + modelWidth + optionsWidth;
+    }
+
+    private static double MeasureWidth(Control control, bool invalidate)
+    {
+        if (invalidate)
+        {
+            LayoutHelper.InvalidateSelfAndChildrenMeasure(control);
+        }
+
+        control.Measure(UnconstrainedSize);
+        return control.DesiredSize.Width;
+    }
+
     private void UpdateOptionsPresentation()
     {
         bool inline = ReferenceEquals(_inlineHost.Content, _optionsPanel);
@@ -353,6 +429,15 @@ internal sealed class GenerationOptionsLayoutController
         KeyboardNavigation.SetTabNavigation(_inlineHost, _showInline ? KeyboardNavigationMode.Continue : KeyboardNavigationMode.None);
     }
 
+    private void OnOptionSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (e.Source is ComboBox { DataContext: GenerationModelParameterViewModel })
+        {
+            _regularWidth = 0d;
+            ScheduleUpdate();
+        }
+    }
+
     private void OnParameterRowSizeChanged(object? sender, SizeChangedEventArgs e)
     {
         ScheduleUpdate();
@@ -365,6 +450,7 @@ internal sealed class GenerationOptionsLayoutController
 
     private void OnParameterRowLoaded(object? sender, RoutedEventArgs e)
     {
+        _regularWidth = 0d;
         ScheduleUpdate();
     }
 
@@ -378,6 +464,8 @@ internal sealed class GenerationOptionsLayoutController
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        _regularWidth = 0d;
+
         if (string.IsNullOrEmpty(e.PropertyName)
             || e.PropertyName == nameof(UniversalNanoBananaPanelViewModel.SelectedModel))
         {

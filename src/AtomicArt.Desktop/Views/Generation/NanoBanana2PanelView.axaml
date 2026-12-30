@@ -21,10 +21,10 @@
         <Grid RowDefinitions="Auto,Auto,*,Auto,Auto">
             <Grid x:Name="GenerationParametersRow"
                   Grid.Row="0"
-                  ColumnDefinitions="Auto,Auto,Auto,Auto,Auto,*">
+                  ColumnDefinitions="Auto,Auto,Auto,Auto,Auto,*"
+                  Classes="generation-parameters">
                 <ComboBox x:Name="ModelComboBox"
                           Grid.Column="0"
-                          MinWidth="{StaticResource GenerationModelComboMinWidth}"
                           Margin="-5,0,0,0"
                           HorizontalAlignment="Left"
                           Classes="has-tooltip"
@@ -46,7 +46,6 @@
                 </ComboBox>
 
                 <ComboBox Grid.Column="1"
-                          MinWidth="{StaticResource GenerationOptionComboMinWidth}"
                           Classes="has-tooltip"
                           IsVisible="{Binding IsLocalCodexSelected}"
                           AutomationProperties.Name="{i18n:I18n {x:Static resources:GenerationUiLocalizationKeys+Thinking.TextModel}}"
@@ -63,7 +62,6 @@
 
                 <ComboBox x:Name="AspectRatioComboBox"
                           Grid.Column="2"
-                          MinWidth="{StaticResource GenerationOptionComboMinWidth}"
                           Classes="has-tooltip"
                           IsEnabled="{Binding HasLoadedCatalog}"
                           ContainerClearing="OnAspectRatioContainerClearing"
@@ -77,7 +75,6 @@
 
                 <ComboBox x:Name="ResolutionComboBox"
                           Grid.Column="3"
-                          MinWidth="{StaticResource GenerationOptionComboMinWidth}"
                           Classes="has-tooltip"
                           IsVisible="{Binding !IsLocalCodexSelected}"
                           IsEnabled="{Binding HasLoadedCatalog}"
@@ -184,8 +181,7 @@
                                                                        ToolTip.Tip="{i18n:I18n {x:Static resources:ToolTipLocalizationKeys+Generation.Thinking}}"
                                                                        ResetCommand="{Binding ResetThinkingLevelCommand}">
                                         <controls:GenerationOptionSelector.Selector>
-                                            <ComboBox MinWidth="{StaticResource GenerationOptionComboMinWidth}"
-                                                      AutomationProperties.Name="{i18n:I18n {x:Static resources:GenerationUiLocalizationKeys+Thinking.Label}}"
+                                            <ComboBox AutomationProperties.Name="{i18n:I18n {x:Static resources:GenerationUiLocalizationKeys+Thinking.Label}}"
                                                       PlaceholderText="{i18n:I18n {x:Static resources:GenerationUiLocalizationKeys+Thinking.Label}}"
                                                       ItemsSource="{Binding CodexReasoningEfforts}"
                                                       ItemTemplate="{StaticResource OptionName}"
@@ -257,7 +253,6 @@
 
                 <ComboBox x:Name="GenerationCountComboBox"
                           Grid.Column="5"
-                          MinWidth="80"
                           MaxWidth="{StaticResource GenerationOptionComboMinWidth}"
                           Margin="0,0,-5,0"
                           HorizontalAlignment="Right"

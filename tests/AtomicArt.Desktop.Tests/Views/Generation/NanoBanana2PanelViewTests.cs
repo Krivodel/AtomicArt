@@ -43,6 +43,7 @@ namespace AtomicArt.Desktop.Tests.Views.Generation;
 
 public sealed class NanoBanana2PanelViewTests : AnimatedGalleryControlTestBase
 {
+    private const double NarrowPanelWidth = 520d;
     private const double ExpandedPanelWidth = 640d;
     private const double ExpandedPanelHeight = 560d;
     private const double WidePanelWidth = 800d;
@@ -483,7 +484,7 @@ public sealed class NanoBanana2PanelViewTests : AnimatedGalleryControlTestBase
 
     [Theory]
     [InlineData(640d, false, false)]
-    [InlineData(1000d, true, false)]
+    [InlineData(850d, true, false)]
     [InlineData(1600d, true, true)]
     public async Task GenerationOptions_WhenModelSelectorChanges_UsesFinalPresentationInFirstLayoutPass(
         double panelWidth,
@@ -1158,7 +1159,7 @@ public sealed class NanoBanana2PanelViewTests : AnimatedGalleryControlTestBase
                 Child = view,
                 LayoutTransform = new ScaleTransform(uiScale, uiScale)
             };
-            Window window = Show(scaleHost);
+            Window window = Show(scaleHost, ExpandedPanelWidth * uiScale, ExpandedPanelHeight * uiScale);
 
             try
             {
@@ -1324,17 +1325,8 @@ public sealed class NanoBanana2PanelViewTests : AnimatedGalleryControlTestBase
     {
         await DispatchAsync(() =>
         {
-            using ShownPanelContext context = new();
-            context.ViewModel.SelectedModel = context.ViewModel.AvailableModels.Single(model =>
-                model.Id == modelId);
-            Popup settingsPopup = OpenTemperaturePopup(context.View);
-            Border settingsPanel = GetTemperaturePopupContent(settingsPopup);
-            ComboBox qualityComboBox = settingsPanel
-                .GetLogicalDescendants()
-                .OfType<ComboBox>()
-                .Single(comboBox => ReferenceEquals(
-                    comboBox.ItemsSource,
-                    context.ViewModel.QualityLevels));
+            using ShownPanelContext context = new(NarrowPanelWidth, ExpandedPanelHeight);
+            ComboBox qualityComboBox = ShowQualityOptions(context, modelId);
             qualityComboBox.SelectedItem = context.ViewModel.QualityLevels
                 .Single(level => level.Value == quality);
 
@@ -1711,17 +1703,8 @@ public sealed class NanoBanana2PanelViewTests : AnimatedGalleryControlTestBase
     {
         await DispatchAsync(() =>
         {
-            using ShownPanelContext context = new();
-            context.ViewModel.SelectedModel = context.ViewModel.AvailableModels.Single(model =>
-                model.Id == modelId);
-            Popup settingsPopup = OpenTemperaturePopup(context.View);
-            Border settingsPanel = GetTemperaturePopupContent(settingsPopup);
-            ComboBox qualityComboBox = settingsPanel
-                .GetLogicalDescendants()
-                .OfType<ComboBox>()
-                .Single(comboBox => ReferenceEquals(
-                    comboBox.ItemsSource,
-                    context.ViewModel.QualityLevels));
+            using ShownPanelContext context = new(NarrowPanelWidth, ExpandedPanelHeight);
+            ComboBox qualityComboBox = ShowQualityOptions(context, modelId);
 
             context.ViewModel.SelectedQuality.Should().Be(expectedQuality);
             qualityComboBox.SelectedItem.Should().BeSameAs(context.ViewModel.SelectedQualityOption);
@@ -1731,7 +1714,7 @@ public sealed class NanoBanana2PanelViewTests : AnimatedGalleryControlTestBase
     }
 
     [Theory]
-    [InlineData("openrouter-gpt-image-2", 640d)]
+    [InlineData("openrouter-gpt-image-2", NarrowPanelWidth)]
     [InlineData("openrouter-gpt-image-2", 1600d)]
     [InlineData("openrouter-gpt-image-2-5-sunburst", 640d)]
     [InlineData("openrouter-gpt-image-2-5-sunburst", 1600d)]
@@ -1742,14 +1725,8 @@ public sealed class NanoBanana2PanelViewTests : AnimatedGalleryControlTestBase
     {
         await DispatchAsync(() =>
         {
-            using ShownPanelContext context = new(panelWidth);
-            context.ViewModel.SelectedModel = context.ViewModel.AvailableModels.Single(model =>
-                model.Id == modelId);
-            ShowGenerationOptions(context);
-            StackPanel optionsPanel = context.View.FindControl<StackPanel>("GenerationOptionsPanel")
-                ?? throw new InvalidOperationException("The generation options panel was not found.");
-            ComboBox qualityComboBox = optionsPanel.GetLogicalDescendants().OfType<ComboBox>()
-                .Single(comboBox => ReferenceEquals(comboBox.ItemsSource, context.ViewModel.QualityLevels));
+            using ShownPanelContext context = new(panelWidth, ExpandedPanelHeight);
+            ComboBox qualityComboBox = ShowQualityOptions(context, modelId);
             Dictionary<string, string> expectedColors = new()
             {
                 ["Low"] = "#FF0000",
@@ -1926,6 +1903,16 @@ public sealed class NanoBanana2PanelViewTests : AnimatedGalleryControlTestBase
         }
 
         window.CaptureRenderedFrame();
+    }
+
+    private static ComboBox ShowQualityOptions(ShownPanelContext context, string modelId)
+    {
+        context.ViewModel.SelectedModel = context.ViewModel.AvailableModels.Single(model => model.Id == modelId);
+        ShowGenerationOptions(context);
+        ComboBox quality = context.View.FindControl<ComboBox>("QualityComboBox") ?? throw new InvalidOperationException();
+        quality.IsEffectivelyVisible.Should().BeTrue();
+        quality.ItemsSource.Should().BeSameAs(context.ViewModel.QualityLevels);
+        return quality;
     }
 
     private static void ShowGenerationOptions(ShownPanelContext context)
